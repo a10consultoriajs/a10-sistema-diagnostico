@@ -3085,25 +3085,31 @@ function renderVendasGrid(){
       <div class="venda-group-body"></div>
     `;
     const body = wrap.querySelector('.venda-group-body');
-    items.forEach(v => {
-      const itemEl = document.createElement('div');
-      const isPedidoOpen = pedidosExpanded.has(v.id);
-      itemEl.className = 'venda-item' + (isPedidoOpen ? ' pedido-open' : '');
-      if(v.simples){
-        itemEl.innerHTML = vendaItemSimplesHtml(v);
-        wireVendaItemSimples(itemEl, v);
-      } else {
-        itemEl.innerHTML = vendaItemHtml(v);
-        wireVendaItem(itemEl, v);
-      }
-      body.appendChild(itemEl);
-    });
-    const addBtn = document.createElement('button');
-    addBtn.type = 'button';
-    addBtn.className = 'add-venda-to-group';
-    addBtn.textContent = '+ nova venda para ' + displayName;
-    addBtn.addEventListener('click', (e)=>{ e.stopPropagation(); criarPedidoSimples(displayName, items[0]); });
-    body.appendChild(addBtn);
+    let bodyBuilt = false;
+    const buildBody = () => {
+      if(bodyBuilt) return;
+      bodyBuilt = true;
+      items.forEach(v => {
+        const itemEl = document.createElement('div');
+        const isPedidoOpen = pedidosExpanded.has(v.id);
+        itemEl.className = 'venda-item' + (isPedidoOpen ? ' pedido-open' : '');
+        if(v.simples){
+          itemEl.innerHTML = vendaItemSimplesHtml(v);
+          wireVendaItemSimples(itemEl, v);
+        } else {
+          itemEl.innerHTML = vendaItemHtml(v);
+          wireVendaItem(itemEl, v);
+        }
+        body.appendChild(itemEl);
+      });
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'add-venda-to-group';
+      addBtn.textContent = '+ nova venda para ' + displayName;
+      addBtn.addEventListener('click', (e)=>{ e.stopPropagation(); criarPedidoSimples(displayName, items[0]); });
+      body.appendChild(addBtn);
+    };
+    if(isOpen) buildBody();
 
     const nameInput = wrap.querySelector('.vg-name-input');
     nameInput.addEventListener('click', (e)=> e.stopPropagation());
@@ -3125,19 +3131,16 @@ function renderVendasGrid(){
       document.querySelectorAll('.venda-group-menu.open').forEach(m=>{ if(m !== menu) m.classList.remove('open'); });
       menu.classList.toggle('open');
     });
-    document.addEventListener('click', (e)=>{
-      if(menu.classList.contains('open') && !menu.contains(e.target) && !menuBtn.contains(e.target)){
-        menu.classList.remove('open');
-      }
-    });
     menu.querySelector('.venda-group-menu-delete').addEventListener('click', (e)=>{
       e.stopPropagation();
       deleteClienteVendas(items, displayName);
     });
 
     wrap.querySelector('.venda-group-head').addEventListener('click', ()=>{
-      if(vendasExpanded.has(key)) vendasExpanded.delete(key); else vendasExpanded.add(key);
-      renderVendasGrid();
+      const nowOpen = !vendasExpanded.has(key);
+      if(nowOpen) vendasExpanded.add(key); else vendasExpanded.delete(key);
+      wrap.classList.toggle('open', nowOpen);
+      if(nowOpen) buildBody();
     });
     grid.appendChild(wrap);
   });
@@ -3794,53 +3797,61 @@ function renderAllClientsGrid(){
       <div class="venda-group-body"></div>
     `;
     const body = wrap.querySelector('.venda-group-body');
-    body.innerHTML = clientDirectoryDetailHtml(entry);
-    body.querySelectorAll('[data-venda-id]').forEach(row => {
-      row.addEventListener('click', (e)=>{
-        e.stopPropagation();
-        openVendaFromOverview(vendasIndex.find(v=>v.id===row.dataset.vendaId));
-      });
-    });
-    body.querySelectorAll('[data-cliente-id]').forEach(row => {
-      row.addEventListener('click', (e)=>{
-        e.stopPropagation();
-        openClient(row.dataset.clienteId);
-      });
-    });
-    body.querySelectorAll('.copy-btn').forEach(btn => {
-      btn.addEventListener('click', async (e)=>{
-        e.stopPropagation();
-        const texto = btn.dataset.copy;
-        try{
-          await navigator.clipboard.writeText(texto);
-          const original = btn.textContent;
-          btn.textContent = '✓';
-          setTimeout(()=>{ btn.textContent = original; }, 1200);
-        }catch(err){
-          alert('Não foi possível copiar automaticamente. Valor: ' + texto);
-        }
-      });
-    });
-    body.querySelectorAll('.whatsapp-open-btn').forEach(link => {
-      link.addEventListener('click', (e)=> e.stopPropagation());
-    });
-    const whatsappInput = body.querySelector('.whatsapp-edit-input');
-    if(whatsappInput){
-      whatsappInput.addEventListener('click', (e)=> e.stopPropagation());
-      whatsappInput.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') e.target.blur(); });
-      whatsappInput.addEventListener('blur', (e)=>{
-        const novoValor = e.target.value.trim();
-        if(novoValor === (entry.whatsapp||'')) return;
-        entry.vendaIds.forEach(id => {
-          const v = vendasIndex.find(x=>x.id===id);
-          if(v){ v.whatsapp = novoValor; saveVenda(v); }
+    let bodyBuilt = false;
+    const buildBody = () => {
+      if(bodyBuilt) return;
+      bodyBuilt = true;
+      body.innerHTML = clientDirectoryDetailHtml(entry);
+      body.querySelectorAll('[data-venda-id]').forEach(row => {
+        row.addEventListener('click', (e)=>{
+          e.stopPropagation();
+          openVendaFromOverview(vendasIndex.find(v=>v.id===row.dataset.vendaId));
         });
-        renderAllClientsGrid();
       });
-    }
+      body.querySelectorAll('[data-cliente-id]').forEach(row => {
+        row.addEventListener('click', (e)=>{
+          e.stopPropagation();
+          openClient(row.dataset.clienteId);
+        });
+      });
+      body.querySelectorAll('.copy-btn').forEach(btn => {
+        btn.addEventListener('click', async (e)=>{
+          e.stopPropagation();
+          const texto = btn.dataset.copy;
+          try{
+            await navigator.clipboard.writeText(texto);
+            const original = btn.textContent;
+            btn.textContent = '✓';
+            setTimeout(()=>{ btn.textContent = original; }, 1200);
+          }catch(err){
+            alert('Não foi possível copiar automaticamente. Valor: ' + texto);
+          }
+        });
+      });
+      body.querySelectorAll('.whatsapp-open-btn').forEach(link => {
+        link.addEventListener('click', (e)=> e.stopPropagation());
+      });
+      const whatsappInput = body.querySelector('.whatsapp-edit-input');
+      if(whatsappInput){
+        whatsappInput.addEventListener('click', (e)=> e.stopPropagation());
+        whatsappInput.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') e.target.blur(); });
+        whatsappInput.addEventListener('blur', (e)=>{
+          const novoValor = e.target.value.trim();
+          if(novoValor === (entry.whatsapp||'')) return;
+          entry.vendaIds.forEach(id => {
+            const v = vendasIndex.find(x=>x.id===id);
+            if(v){ v.whatsapp = novoValor; saveVenda(v); }
+          });
+          renderAllClientsGrid();
+        });
+      }
+    };
+    if(isOpen) buildBody();
     wrap.querySelector('.venda-group-head').addEventListener('click', ()=>{
-      if(allClientsExpanded.has(entry.key)) allClientsExpanded.delete(entry.key); else allClientsExpanded.add(entry.key);
-      renderAllClientsGrid();
+      const nowOpen = !allClientsExpanded.has(entry.key);
+      if(nowOpen) allClientsExpanded.add(entry.key); else allClientsExpanded.delete(entry.key);
+      wrap.classList.toggle('open', nowOpen);
+      if(nowOpen) buildBody();
     });
     grid.appendChild(wrap);
   });
@@ -4034,6 +4045,9 @@ async function importVcfFile(file){
   renderContatosGrid();
 }
 
+const CONTATOS_PAGINA = 100;
+let contatosVisiveis = CONTATOS_PAGINA;
+
 function renderContatosGrid(){
   const grid = document.getElementById('contatosGrid');
   const empty = document.getElementById('contatosEmptyState');
@@ -4058,7 +4072,8 @@ function renderContatosGrid(){
   empty.style.display = 'none';
 
   const sorted = filtered.slice().sort((a,b) => (a.nome||'').localeCompare(b.nome||'', 'pt-BR'));
-  sorted.forEach(c => {
+  const pagina = sorted.slice(0, contatosVisiveis);
+  pagina.forEach(c => {
     const isOpen = contatosExpanded.has(c.id);
     const wrap = document.createElement('div');
     wrap.className = 'venda-group' + (isOpen ? ' open' : '');
@@ -4080,36 +4095,42 @@ function renderContatosGrid(){
       <div class="venda-group-body"></div>
     `;
     const body = wrap.querySelector('.venda-group-body');
-    const telRows = (c.telefones||[]).map(t => `
-      <div class="quick-info-row">
-        <span class="quick-info-label">Telefone</span>
-        <span class="quick-info-value">${t}</span>
-        <button type="button" class="copy-btn" data-copy="${t}" title="Copiar número">📋</button>
-        <a href="https://wa.me/55${t.replace(/\D/g,'')}" target="_blank" rel="noopener" class="whatsapp-open-btn" title="Abrir no WhatsApp">💬</a>
-      </div>
-    `).join('');
-    const emailRows = (c.emails||[]).map(e => `
-      <div class="quick-info-row">
-        <span class="quick-info-label">E-mail</span>
-        <span class="quick-info-value">${e}</span>
-        <button type="button" class="copy-btn" data-copy="${e}" title="Copiar e-mail">📋</button>
-      </div>
-    `).join('');
-    body.innerHTML = `<div class="client-quick-info">${telRows}${emailRows || ''}</div>`;
-    body.querySelectorAll('.copy-btn').forEach(btn => {
-      btn.addEventListener('click', async (e)=>{
-        e.stopPropagation();
-        try{
-          await navigator.clipboard.writeText(btn.dataset.copy);
-          const original = btn.textContent;
-          btn.textContent = '✓';
-          setTimeout(()=>{ btn.textContent = original; }, 1200);
-        }catch(err){
-          alert('Não foi possível copiar automaticamente. Valor: ' + btn.dataset.copy);
-        }
+    let bodyBuilt = false;
+    const buildBody = () => {
+      if(bodyBuilt) return;
+      bodyBuilt = true;
+      const telRows = (c.telefones||[]).map(t => `
+        <div class="quick-info-row">
+          <span class="quick-info-label">Telefone</span>
+          <span class="quick-info-value">${t}</span>
+          <button type="button" class="copy-btn" data-copy="${t}" title="Copiar número">📋</button>
+          <a href="https://wa.me/55${t.replace(/\D/g,'')}" target="_blank" rel="noopener" class="whatsapp-open-btn" title="Abrir no WhatsApp">💬</a>
+        </div>
+      `).join('');
+      const emailRows = (c.emails||[]).map(e => `
+        <div class="quick-info-row">
+          <span class="quick-info-label">E-mail</span>
+          <span class="quick-info-value">${e}</span>
+          <button type="button" class="copy-btn" data-copy="${e}" title="Copiar e-mail">📋</button>
+        </div>
+      `).join('');
+      body.innerHTML = `<div class="client-quick-info">${telRows}${emailRows || ''}</div>`;
+      body.querySelectorAll('.copy-btn').forEach(btn => {
+        btn.addEventListener('click', async (e)=>{
+          e.stopPropagation();
+          try{
+            await navigator.clipboard.writeText(btn.dataset.copy);
+            const original = btn.textContent;
+            btn.textContent = '✓';
+            setTimeout(()=>{ btn.textContent = original; }, 1200);
+          }catch(err){
+            alert('Não foi possível copiar automaticamente. Valor: ' + btn.dataset.copy);
+          }
+        });
       });
-    });
-    body.querySelectorAll('.whatsapp-open-btn').forEach(link => link.addEventListener('click', (e)=> e.stopPropagation()));
+      body.querySelectorAll('.whatsapp-open-btn').forEach(link => link.addEventListener('click', (e)=> e.stopPropagation()));
+    };
+    if(isOpen) buildBody();
     const menuBtn = wrap.querySelector('.venda-group-menu-btn');
     const menu = wrap.querySelector('.venda-group-menu');
     menuBtn.addEventListener('click', (e)=>{
@@ -4122,11 +4143,22 @@ function renderContatosGrid(){
       deleteContato(c.id);
     });
     wrap.querySelector('.venda-group-head').addEventListener('click', ()=>{
-      if(contatosExpanded.has(c.id)) contatosExpanded.delete(c.id); else contatosExpanded.add(c.id);
-      renderContatosGrid();
+      const nowOpen = !contatosExpanded.has(c.id);
+      if(nowOpen) contatosExpanded.add(c.id); else contatosExpanded.delete(c.id);
+      wrap.classList.toggle('open', nowOpen);
+      if(nowOpen) buildBody();
     });
     grid.appendChild(wrap);
   });
+
+  if(sorted.length > pagina.length){
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'add-venda-to-group';
+    moreBtn.textContent = `Mostrar mais (${sorted.length - pagina.length} restantes)`;
+    moreBtn.addEventListener('click', ()=>{ contatosVisiveis += CONTATOS_PAGINA; renderContatosGrid(); });
+    grid.appendChild(moreBtn);
+  }
 }
 
 async function showContatosView(){
@@ -4138,6 +4170,7 @@ async function showContatosView(){
   document.getElementById('contatosView').style.display = 'block';
   document.getElementById('contatosImportStatus').textContent = '';
   contatosIndex = await loadContatos();
+  contatosVisiveis = CONTATOS_PAGINA;
   renderContatosGrid();
 }
 
@@ -4861,7 +4894,23 @@ function cycleRating(key){
 
 document.getElementById('backBtn').addEventListener('click', showListView);
 document.getElementById('newClientBtn').addEventListener('click', createClient);
-document.getElementById('searchInput').addEventListener('input', renderClientGrid);
+/* Desempenho: espera o usuário parar de digitar antes de redesenhar listas grandes */
+function debounce(fn, ms){
+  let timer = null;
+  return function(...args){
+    clearTimeout(timer);
+    timer = setTimeout(()=> fn.apply(this, args), ms);
+  };
+}
+/* Um único ouvinte fecha qualquer menu "⋮" aberto ao clicar fora dele */
+document.addEventListener('click', (e)=>{
+  document.querySelectorAll('.venda-group-menu.open').forEach(menu=>{
+    const wrap = menu.parentElement;
+    if(!wrap || !wrap.contains(e.target)) menu.classList.remove('open');
+  });
+});
+
+document.getElementById('searchInput').addEventListener('input', debounce(renderClientGrid, 180));
 document.querySelectorAll('#dashboard .stat-card').forEach(el => {
   el.addEventListener('click', () => {
     const f = el.dataset.filter;
@@ -4970,9 +5019,9 @@ document.getElementById('overviewCloseDrilldown').addEventListener('click', ()=>
   overviewActiveKind = null;
   overviewActiveMonthDrilldown = null;
 });
-document.getElementById('overviewSearchInput').addEventListener('input', (e)=>{
+document.getElementById('overviewSearchInput').addEventListener('input', debounce((e)=>{
   overviewSearch(e.target.value);
-});
+}, 180));
 document.getElementById('overviewPeriodFrom').addEventListener('change', (e)=>{
   overviewPeriodFrom = e.target.value; updatePeriodPresetUI(); renderOverview();
 });
@@ -5054,13 +5103,13 @@ document.getElementById('logoutBtn4').addEventListener('click', async ()=>{
   showLoginView();
 });
 document.getElementById('tabCadastros').addEventListener('click', showCadastrosView);
-document.getElementById('cadastrosSearchInput').addEventListener('input', renderCadastrosGrid);
+document.getElementById('cadastrosSearchInput').addEventListener('input', debounce(renderCadastrosGrid, 180));
 document.getElementById('logoutBtn5').addEventListener('click', async ()=>{
   await supabaseClient.auth.signOut();
   showLoginView();
 });
 document.getElementById('tabTodosClientes').addEventListener('click', showAllClientsView);
-document.getElementById('allClientsSearchInput').addEventListener('input', renderAllClientsGrid);
+document.getElementById('allClientsSearchInput').addEventListener('input', debounce(renderAllClientsGrid, 180));
 document.getElementById('logoutBtnTodosClientes').addEventListener('click', async ()=>{
   await supabaseClient.auth.signOut();
   showLoginView();
@@ -5085,7 +5134,7 @@ document.getElementById('contatosImportInput').addEventListener('change', async 
   await importVcfFile(file);
   e.target.value = '';
 });
-document.getElementById('contatosSearchInput').addEventListener('input', renderContatosGrid);
+document.getElementById('contatosSearchInput').addEventListener('input', debounce(()=>{ contatosVisiveis = CONTATOS_PAGINA; renderContatosGrid(); }, 180));
 document.getElementById('logoutBtnContatos').addEventListener('click', async ()=>{
   await supabaseClient.auth.signOut();
   showLoginView();
@@ -5116,7 +5165,7 @@ document.getElementById('vfServico').addEventListener('change', updateServiceSta
   document.getElementById(id).addEventListener('input', (e)=>{ maskDateInput(e.target); });
 });
 document.getElementById('vfQtLN').addEventListener('input', syncVfOrdensServicoToQt);
-document.getElementById('vendasSearchInput').addEventListener('input', renderVendasGrid);
+document.getElementById('vendasSearchInput').addEventListener('input', debounce(renderVendasGrid, 180));
 document.getElementById('vendasPeriodFrom').addEventListener('change', (e)=>{
   vendasPeriodFrom = e.target.value; renderVendasDashboard(); renderVendasGrid();
 });
