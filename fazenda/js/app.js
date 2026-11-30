@@ -349,10 +349,13 @@ function forgotScreen(username = '') {
       <div class="form-error" id="forgot-err" hidden></div>
       <button class="btn btn-primary btn-lg">Redefinir senha</button>
       <button type="button" class="btn btn-ghost" id="forgot-back">Voltar ao login</button>
-      ${legacy ? `<div class="reset-box"><b>Não tem código?</b><p class="muted small" style="margin:6px 0 10px">Este aparelho foi configurado antes do código de recuperação existir. Sem a senha, a única saída é <b>recomeçar o sistema neste aparelho</b>: um arquivo de backup com os dados atuais é baixado antes, e tudo volta para a primeira configuração.</p>
-        <button type="button" class="btn btn-danger" id="forgot-reset">Recomeçar este aparelho</button></div>` : ''}
+      ${legacy ? '' : `<button type="button" class="link-btn" id="forgot-lost">Perdi a senha e também o código</button>`}
+      <div class="reset-box" id="reset-box" ${legacy ? '' : 'hidden'}><b>${legacy ? 'Não tem código?' : 'Sem senha e sem código'}</b><p class="muted small" style="margin:6px 0 10px">${legacy ? 'Este aparelho foi configurado antes do código de recuperação existir. ' : ''}Sem a senha e sem o código, a única saída é <b>recomeçar o sistema neste aparelho</b>: um arquivo de backup com os dados atuais é baixado antes, e tudo volta para a primeira configuração, onde você cria um novo acesso. Antes, procure na pasta Downloads o arquivo <b>codigo-recuperacao-…txt</b>.</p>
+        <button type="button" class="btn btn-danger" id="forgot-reset">Recomeçar este aparelho</button></div>
     </form></div></div>`;
   const form = $('#forgot-form');
+  const lost = $('#forgot-lost');
+  if (lost) lost.onclick = () => { $('#reset-box').hidden = false; lost.hidden = true; $('#reset-box').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   (username ? form.c : form.u).focus();
   $('#forgot-back').onclick = () => loginScreen();
   form.onsubmit = async (e) => {
