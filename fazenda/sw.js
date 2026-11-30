@@ -1,6 +1,6 @@
 // Service worker: guarda o aplicativo no aparelho para funcionar sem internet.
 // Estratégia "stale-while-revalidate": abre na hora a versão guardada e baixa a nova em segundo plano.
-const CACHE = 'fmr-app-v3'; // aumente ao publicar uma versão nova
+const CACHE = 'fmr-app-v4'; // aumente ao publicar uma versão nova
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './assets/logo.png', './assets/logo-pdf.jpg', './assets/favicon.png', './assets/icon-192.png', './assets/icon-512.png',
