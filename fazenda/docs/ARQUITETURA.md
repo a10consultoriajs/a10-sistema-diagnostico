@@ -202,6 +202,14 @@ Calculados automaticamente a cada alteração (limites em Configurações › Re
 - Os dados ficam guardados no navegador do aparelho. O login protege o uso do sistema, mas quem tiver acesso ao aparelho desbloqueado e conhecimento técnico pode ler o banco local. Use aparelhos com senha de bloqueio.
 - Na sincronização, todos os aparelhos usam **uma conta de sincronização da fazenda**; as permissões por perfil são aplicadas pelo aplicativo, não pelo servidor.
 
+### Entregar o sistema a outra pessoa (sem sincronização)
+1. No seu aparelho, em Configurações › Usuários, crie o usuário da pessoa com **"Senha provisória"** marcada.
+2. Em Configurações › Backup, baixe o backup e envie o arquivo à pessoa, junto com o usuário e a senha provisória.
+3. No aparelho dela, na primeira tela, ela toca em **"Recebi um arquivo de backup"**, escolhe o arquivo e entra com o usuário e a senha provisória.
+4. O sistema pede uma senha nova (só ela fica sabendo) e mostra um código de recuperação novo.
+
+A partir daí o aparelho dela é o principal: o que ela lançar não aparece no seu aparelho (para isso é preciso a sincronização).
+
 ## 11. Backup
 
 - **Automático**: uma cópia por dia no próprio aparelho (mantém as 10 últimas).

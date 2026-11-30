@@ -93,6 +93,7 @@ function userForm(u = null) {
       { name: 'employee_id', label: 'Funcionário vinculado', type: 'ref', source: 'employee', hint: 'Preenche automaticamente o responsável nos lançamentos.' },
       { name: 'password', label: u ? 'Nova senha (deixe em branco para manter)' : 'Senha', type: 'password', required: !u, hint: 'Mínimo 6 caracteres, com letras e números.' },
       ...(u ? [{ name: 'active', label: 'Usuário ativo (pode entrar no sistema)', type: 'checkbox' }] : []),
+      { name: 'must_change_password', label: 'Senha provisória: pedir para a pessoa criar a própria senha no primeiro acesso', type: 'checkbox', default: !u, hint: 'Use ao criar o acesso de outra pessoa (ex.: o dono). No primeiro login ela cria a senha dela e recebe um código de recuperação novo.' },
       { name: 'new_code', label: u ? `Gerar novo código de recuperação${u.recovery_hash ? ' (o atual deixa de valer)' : ''}` : 'Gerar código de recuperação para este usuário', type: 'checkbox', default: !u, hint: 'O código é mostrado uma única vez. Com ele a pessoa redefine a senha sozinha na tela de login.' },
     ],
     onSubmit: async (v) => {
@@ -102,12 +103,13 @@ function userForm(u = null) {
           const admins = db.where('users', x => x.active && x.role_id === 'role-admin');
           if (admins.length <= 1) throw new Error('Você é o único administrador ativo. Crie outro administrador antes.');
         }
-        db.update('users', u.id, { name: v.name, role_id: v.role_id, employee_id: v.employee_id, active: v.active !== false });
         if (v.password) await auth.setPassword(u.id, v.password);
+        db.update('users', u.id, { name: v.name, role_id: v.role_id, employee_id: v.employee_id, active: v.active !== false, must_change_password: !!v.must_change_password });
         if (v.new_code) showRecoveryCodeModal(await auth.setRecoveryCode(u.id), u.username);
       } else {
         if (!/^[a-z0-9._-]{3,}$/i.test(v.username)) throw new Error('Usuário: pelo menos 3 letras/números, sem espaços.');
         const nu = await auth.createUser({ name: v.name, username: v.username, password: v.password, role_id: v.role_id, employee_id: v.employee_id });
+        if (v.must_change_password) db.update('users', nu.id, { must_change_password: true }, { audit: false });
         if (v.new_code) showRecoveryCodeModal(await auth.setRecoveryCode(nu.id), nu.username);
       }
       toast('Usuário salvo.');
@@ -122,7 +124,7 @@ function usuarios(el) {
     columns: [{ key: 'name', label: 'Nome' }, { key: 'username', label: 'Usuário' }, { key: 'role', label: 'Perfil', value: (u) => db.get('roles', u.role_id)?.name, render: (u) => esc(db.get('roles', u.role_id)?.name || '—') },
       { key: 'emp', label: 'Funcionário', render: (u) => esc(db.get('employees', u.employee_id)?.name || '—'), hideSm: true }, { key: 'last_login', label: 'Último acesso', render: (u) => u.last_login ? fmtDateTime(u.last_login) : '—', hideSm: true },
       { key: 'rc', label: 'Código de recuperação', value: (u) => u.recovery_hash ? 1 : 0, render: (u) => u.recovery_hash ? badge('Cadastrado', 'green') : badge('Não tem', 'gold'), hideSm: true },
-      { key: 'active', label: 'Situação', render: (u) => u.active ? badge('Ativo', 'green') : badge('Inativo', 'neutral') }],
+      { key: 'active', label: 'Situação', render: (u) => (u.active ? badge('Ativo', 'green') : badge('Inativo', 'neutral')) + (u.active && u.must_change_password ? ' ' + badge('Senha provisória', 'gold') : '') }],
     onRowClick: (u) => userForm(u) });
 }
 
@@ -168,7 +170,8 @@ async function backup(el) {
       <p>Último backup: <b>${last ? fmtDateTime(last.at) : 'nunca'}</b>${last ? ` <span class="muted small">(${last.kind === 'auto' ? 'automático' : 'manual'})</span>` : ''}</p>
       <label class="field check"><input type="checkbox" id="auto" ${db.setting('backup_auto', true) ? 'checked' : ''}> <span>Backup automático diário neste aparelho (guarda os 10 mais recentes)</span></label>
       <div class="page-actions" style="margin-top:12px"><button class="btn btn-primary" id="dl">${icon('download', 18)} Baixar backup agora</button><button class="btn btn-ghost" id="snap">${icon('database', 18)} Criar ponto de restauração</button></div>
-      <p class="muted small">Guarde o arquivo baixado em local seguro (pendrive, Google Drive, e-mail). Ele contém todos os dados do sistema.</p></div>
+      <p class="muted small">Guarde o arquivo baixado em local seguro (pendrive, Google Drive, e-mail). Ele contém todos os dados do sistema.</p>
+      <p class="muted small"><b>Entregar o sistema para outro aparelho:</b> baixe o backup e envie o arquivo. No aparelho novo, na primeira tela, toque em <b>"Recebi um arquivo de backup"</b> e entre com o usuário e a senha da pessoa.</p></div>
     <div class="card"><h3>${icon('upload', 18)} Restaurar</h3><p class="muted">Substitui <b>todos</b> os dados deste aparelho pelos do arquivo. Somente administradores.</p>
       <label class="btn btn-ghost">${icon('upload', 18)} Escolher arquivo de backup (.json)<input type="file" accept=".json,application/json" id="file" hidden></label></div>
     <div class="card" style="grid-column:1/-1"><h3>Pontos de restauração neste aparelho</h3><div id="snaps" class="muted">Carregando…</div></div></div>`;

@@ -285,7 +285,11 @@ function loginScreen(msg = '') {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button', form); btn.disabled = true; btn.textContent = 'Verificando…';
-    try { await auth.login(form.u.value, form.p.value); history.replaceState(null, '', homeRoute()); start(); }
+    try {
+      const u = await auth.login(form.u.value, form.p.value);
+      if (u.must_change_password) return mustChangeScreen(u);
+      history.replaceState(null, '', homeRoute()); start();
+    }
     catch (err) { $('#login-err').hidden = false; $('#login-err').textContent = err.message; btn.disabled = false; btn.textContent = 'Entrar'; }
   };
 }
@@ -303,10 +307,31 @@ function setupScreen() {
       <label class="field check"><input type="checkbox" name="demo" checked> <span>Carregar dados de demonstração (fictícios, podem ser removidos depois)</span></label>
       <div class="form-error" id="setup-err" hidden></div>
       <button class="btn btn-primary btn-lg">Criar e entrar</button>
+      <button type="button" class="btn btn-ghost" id="setup-backup">${icon('upload', 18)} Recebi um arquivo de backup</button><input type="file" id="setup-file" accept=".json,application/json" hidden>
       <button type="button" class="btn btn-ghost" id="setup-sync">${icon('refresh', 18)} Já uso o sistema em outro aparelho</button>
     </form></div></div>`;
   const form = $('#setup-form');
   $('#setup-sync').onclick = connectScreen;
+  // Começar a partir de um backup (ex.: o consultor prepara o sistema e envia o arquivo ao dono)
+  $('#setup-backup').onclick = () => $('#setup-file').click();
+  $('#setup-file').onchange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const err = (m) => { $('#setup-err').hidden = false; $('#setup-err').textContent = m; };
+    let dump;
+    try { dump = JSON.parse(await file.text()); } catch { return err('Este arquivo não é um backup do sistema da fazenda.'); }
+    const users = (dump?.data?.users || []).filter(u => u.active && !u.deleted_at);
+    if (dump?.app !== 'fazenda-mar-de-rosas' || !users.length) return err('Este arquivo não é um backup válido do sistema da fazenda (ou não tem usuários ativos).');
+    const animals = (dump.data.animals || []).filter(a => !a.deleted_at).length;
+    if (!await confirmDialog(`Carregar o backup <b>${esc(file.name)}</b>?<br>${users.length} usuário(s) e ${animals} animal(is). Depois, entre com o usuário e a senha que você recebeu.`, { title: 'Começar com o backup', ok: 'Carregar' })) { e.target.value = ''; return; }
+    try {
+      await db.importData(dump);
+      ensureDefaults();
+      for (const r of auth.DEFAULT_ROLES) if (!db.get('roles', r.id)) db.putRaw('roles', { ...r, created_at: db.DEFAULT_TS, updated_at: db.DEFAULT_TS }, { sync: true });
+      await db.flush();
+      loginScreen();
+      toast('Dados carregados. Entre com o usuário e a senha que você recebeu.', 'ok', 6000);
+    } catch (e2) { err(e2.message); }
+  };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const err = (m) => { $('#setup-err').hidden = false; $('#setup-err').textContent = m; };
@@ -324,6 +349,33 @@ function setupScreen() {
       catch (e2) { console.error(e2); toast('Não foi possível carregar todos os dados de demonstração: ' + e2.message, 'err', 6000); }
     }
     codeScreen(code, u.username, 'Administrador criado! Guarde o código de recuperação', start);
+  };
+}
+
+// Primeiro acesso de quem recebeu uma senha provisória: cria a própria senha e recebe um código novo
+function mustChangeScreen(u) {
+  root.innerHTML = `<div class="login-page"><div class="login-card"><div class="brand"><img src="${esc(farm().logo || 'assets/logo.png')}" alt=""></div>
+    <form id="must-form"><div><h2>Bem-vindo, ${esc(u.name.split(' ')[0])}!</h2><div class="muted small">Você entrou com uma senha provisória. Crie agora a sua senha pessoal: só você vai saber.</div></div>
+      <label class="field"><span class="lbl">Nova senha</span><input class="input" name="p" type="password" required autocomplete="new-password"><span class="hint">Mínimo 6 caracteres, com letras e números.</span></label>
+      <label class="field"><span class="lbl">Repita a nova senha</span><input class="input" name="p2" type="password" required autocomplete="new-password"></label>
+      <div class="form-error" id="must-err" hidden></div>
+      <button class="btn btn-primary btn-lg">Salvar minha senha</button>
+      <button type="button" class="link-btn" id="must-out">Sair</button></form></div></div>`;
+  const form = $('#must-form');
+  form.p.focus();
+  $('#must-out').onclick = () => { auth.logout(); loginScreen(); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const err = (m) => { $('#must-err').hidden = false; $('#must-err').textContent = m; };
+    const prob = auth.passwordProblem(form.p.value);
+    if (prob) return err(prob);
+    if (form.p.value !== form.p2.value) return err('As senhas não conferem.');
+    if ((await auth.hashPassword(form.p.value, u.password_salt)).hash === u.password_hash) return err('Escolha uma senha diferente da provisória.');
+    const btn = $('button.btn-primary', form); btn.disabled = true; btn.textContent = 'Salvando…';
+    await auth.setPassword(u.id, form.p.value);
+    const code = await auth.setRecoveryCode(u.id, { description: `${u.name} criou a própria senha e recebeu um novo código de recuperação` });
+    auth.refresh();
+    codeScreen(code, u.username, 'Senha criada! Guarde o seu código de recuperação', () => { history.replaceState(null, '', homeRoute()); start(); });
   };
 }
 
@@ -440,7 +492,7 @@ export async function boot() {
     started = true;
   }
   if (!db.all('users').length) return setupScreen();
-  if (auth.restoreSession()) return start();
+  if (auth.restoreSession()) return auth.currentUser().must_change_password ? mustChangeScreen(auth.currentUser()) : start();
   loginScreen();
 }
 
