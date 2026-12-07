@@ -84,5 +84,109 @@ w();
 w('-- Leitura/escrita apenas para usuários autenticados (a chave anon sozinha não acessa nada).');
 w(`grant select, insert, update on all tables in schema public to authenticated;`);
 w(`revoke all on all tables in schema public from anon;`);
+w();
+
+// ---------------------------------------------------------------------------------------------
+// Sincronização automática: o aparelho entra com usuário e senha do próprio sistema.
+// O servidor confere o hash da senha (o mesmo da tabela users), devolve uma chave do aparelho
+// e só aceita leitura/escrita por estas funções com uma chave válida de um usuário ativo.
+// ---------------------------------------------------------------------------------------------
+const tableList = Object.keys(SCHEMA).map(t => `'${t}'`).join(', ');
+w(`-- ---------------------------------------------------------------------`);
+w(`-- Sincronização automática (login com usuário e senha do sistema)`);
+w(`-- ---------------------------------------------------------------------`);
+w(`create table if not exists device_tokens (
+  token       text primary key,
+  user_id     text not null,
+  created_at  timestamptz not null default now(),
+  last_seen   timestamptz
+);
+comment on table device_tokens is 'Chaves de acesso dos aparelhos (uma por login). Só as funções fmr_* leem esta tabela.';
+create table if not exists login_attempts (
+  username    text primary key,
+  fails       integer not null default 0,
+  last_fail   timestamptz
+);
+comment on table login_attempts is 'Tentativas de login erradas, para bloquear tentativa e erro.';
+alter table device_tokens enable row level security;
+alter table login_attempts enable row level security;
+revoke all on device_tokens, login_attempts from anon, authenticated;
+
+-- Usuário dono de uma chave válida (usuário ativo), ou null
+create or replace function fmr_token_user(p_token text) returns text
+language sql stable security definer set search_path = public as $$
+  select d.user_id from device_tokens d join users u on u.id = d.user_id
+   where d.token = p_token and coalesce(u.active, false) and u.deleted_at is null
+$$;
+
+-- Sal da senha do usuário (para o aparelho calcular o mesmo hash PBKDF2 que fica gravado)
+create or replace function fmr_login_salt(p_username text) returns text
+language sql stable security definer set search_path = public as $$
+  select password_salt from users
+   where lower(username) = lower(trim(p_username)) and coalesce(active, false) and deleted_at is null
+   order by updated_at desc nulls last limit 1
+$$;
+
+-- Confere o hash da senha e devolve uma chave para o aparelho. Bloqueio crescente após 5 erros.
+create or replace function fmr_login(p_username text, p_hash text) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  v_name text := lower(trim(p_username));
+  v_att login_attempts;
+  v_user users;
+  v_token text;
+begin
+  select * into v_att from login_attempts where username = v_name;
+  if found and v_att.fails >= 5
+     and v_att.last_fail > now() - least(interval '1 minute' * power(2, v_att.fails - 5), interval '1 day') then
+    raise exception 'fmr: muitas tentativas';
+  end if;
+  select * into v_user from users
+   where lower(username) = v_name and coalesce(active, false) and deleted_at is null
+   order by updated_at desc nulls last limit 1;
+  if not found or v_user.password_hash is distinct from p_hash then
+    insert into login_attempts as la (username, fails, last_fail) values (v_name, 1, now())
+      on conflict (username) do update set fails = la.fails + 1, last_fail = now();
+    return null;
+  end if;
+  delete from login_attempts where username = v_name;
+  v_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  insert into device_tokens (token, user_id) values (v_token, v_user.id);
+  return json_build_object('token', v_token, 'user_id', v_user.id);
+end $$;
+
+-- Envia linhas de uma tabela (o gatilho fmr_before_write mantém a versão mais recente)
+create or replace function fmr_push(p_token text, p_table text, p_rows jsonb) returns integer
+language plpgsql security definer set search_path = public as $$
+declare v_set text; v_n integer;
+begin
+  if fmr_token_user(p_token) is null then raise exception 'fmr: acesso negado' using errcode = '28000'; end if;
+  if not (p_table = any (array[${tableList}])) then raise exception 'fmr: tabela invalida %', p_table; end if;
+  select string_agg(format('%I = excluded.%I', column_name, column_name), ', ' order by ordinal_position) into v_set
+    from information_schema.columns
+   where table_schema = 'public' and table_name = p_table and column_name not in ('id', 'synced_at');
+  execute format('insert into %I select * from jsonb_populate_recordset(null::%I, $1) on conflict (id) do update set %s',
+                 p_table, p_table, v_set) using p_rows;
+  get diagnostics v_n = row_count;
+  update device_tokens set last_seen = now() where token = p_token;
+  return v_n;
+end $$;
+
+-- Recebe as linhas alteradas desde p_since (ordenadas por synced_at)
+create or replace function fmr_pull(p_token text, p_table text, p_since timestamptz, p_limit integer default 1000) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v jsonb;
+begin
+  if fmr_token_user(p_token) is null then raise exception 'fmr: acesso negado' using errcode = '28000'; end if;
+  if not (p_table = any (array[${tableList}])) then raise exception 'fmr: tabela invalida %', p_table; end if;
+  execute format('select coalesce(jsonb_agg(to_jsonb(t) order by t.synced_at), ''[]''::jsonb)
+                    from (select * from %I where synced_at > $1 order by synced_at limit $2) t', p_table)
+     into v using p_since, least(greatest(coalesce(p_limit, 1000), 1), 1000);
+  return v;
+end $$;
+
+revoke all on function fmr_token_user(text) from public, anon, authenticated;
+revoke all on function fmr_login_salt(text), fmr_login(text, text), fmr_push(text, text, jsonb), fmr_pull(text, text, timestamptz, integer) from public;
+grant execute on function fmr_login_salt(text), fmr_login(text, text), fmr_push(text, text, jsonb), fmr_pull(text, text, timestamptz, integer) to anon, authenticated;`);
 writeFileSync(new URL('../docs/schema.sql', import.meta.url), out.join('\n') + '\n');
 console.log('docs/schema.sql gerado:', Object.keys(SCHEMA).length, 'tabelas,', refs.length, 'relacionamentos');
