@@ -11,6 +11,7 @@ import { downloadJSON } from '../export.js';
 import { pageState, listPage, rangeOf } from './common.js';
 import { showAccessModal, suggestPassword } from '../invite.js';
 import { server } from '../server.js';
+import { openLinkDialog, confirmPasswordDialog } from '../link.js';
 
 const TABS = [
   ['geral', 'Fazenda', 'settings.edit'], ['listas', 'Listas e categorias', 'settings.edit'], ['regras', 'Regras e alertas', 'settings.edit'],
@@ -251,40 +252,40 @@ async function backup(el) {
 }
 
 function sincronizacao(el) {
-  const c = sync.config(), st = sync.state(), me = currentUser();
+  const c = sync.config(), st = sync.state();
   const status = st.error ? `<p class="delta-down">${icon('alert', 16)} ${esc(st.error)}</p>` : '';
   const last = `<p>Última sincronização: <b>${st.last ? fmtDateTime(st.last) : (st.syncing ? 'agora…' : '—')}</b></p>`;
+  const now = `<div class="page-actions"><button class="btn btn-primary" id="now">${icon('refresh', 18)} Sincronizar agora</button></div>`;
   let body;
-  if (sync.isAuto()) {
+  if (!server()) body = '<p class="muted">Servidor da fazenda não configurado (js/server.js): os dados ficam só neste aparelho.</p>';
+  else if (sync.isAuto()) {
     body = `<p class="badge badge-green" style="font-size:14px;padding:6px 12px">✓ Sincronização automática ativa</p>
       <p>Este aparelho está ligado ao servidor da fazenda (liberado pelo login de <b>${esc(c.username)}</b>). Tudo o que for lançado aqui vai para os outros aparelhos, e o que for lançado lá aparece aqui, em até 1 minuto. Sem internet, os lançamentos ficam guardados e sobem sozinhos quando a conexão voltar.</p>
-      <p class="muted small">Não é preciso configurar nada: em um aparelho novo, a pessoa só abre o link e entra com o usuário e a senha dela.</p>
-      ${last}${status}<div class="page-actions"><button class="btn btn-primary" id="now">${icon('refresh', 18)} Sincronizar agora</button></div>`;
+      <p class="muted small">A sincronização é obrigatória e automática: todo aparelho se liga ao servidor no login. Em um aparelho novo, a pessoa só abre o link e entra com o usuário e a senha dela.</p>
+      ${last}${status}${now}`;
   } else if (sync.enabled()) {
     body = `<p class="badge badge-blue" style="font-size:14px;padding:6px 12px">Sincronização ativa (conta antiga)</p>
-      <p>Este aparelho sincroniza pela conta <b>${esc(c.email || '')}</b>. Na próxima vez que alguém entrar no sistema por aqui, ele passa sozinho para o modo automático. Se quiser, passe agora.</p>
-      ${last}${status}<div class="page-actions"><button class="btn btn-primary" id="now">${icon('refresh', 18)} Sincronizar agora</button><button class="btn btn-ghost" id="turn-on">Passar para o modo automático</button></div>`;
+      <p>Este aparelho sincroniza pela conta <b>${esc(c.email || '')}</b>. Ele passa sozinho para o modo automático no próximo login.</p>
+      ${last}${status}${now}`;
   } else {
-    body = `<p class="badge badge-gold" style="font-size:14px;padding:6px 12px">Sincronização desligada neste aparelho</p>
-      <p>Os dados deste aparelho ainda não estão no servidor da fazenda. Ao ligar, eles são <b>enviados e somados</b> aos dos outros aparelhos, e daí em diante tudo sincroniza sozinho.</p>
-      ${server() ? `<div class="page-actions"><button class="btn btn-primary" id="turn-on">${icon('refresh', 18)} Ligar sincronização</button></div>` : '<p class="muted">Servidor da fazenda não configurado.</p>'}`;
+    const s = sync.linkState();
+    body = `<p class="badge badge-gold" style="font-size:14px;padding:6px 12px;white-space:normal">Este aparelho ainda não está ligado ao servidor</p>
+      <p>${s === 'offline' ? 'Sem internet no momento: o aparelho se liga sozinho quando a conexão voltar. Os lançamentos ficam guardados e são enviados depois.'
+        : s === 'password' ? 'Confirme a sua senha para o servidor da fazenda liberar este aparelho.'
+        : s === 'error' ? `Não foi possível ligar: ${esc(sync.linkError())}`
+        : 'O servidor da fazenda ainda não reconhece o usuário deste aparelho. Ao ligar, os dados daqui são <b>enviados e somados</b> aos dos outros aparelhos — nada é apagado.'}</p>
+      ${s === 'offline' ? '' : `<div class="page-actions"><button class="btn btn-primary" id="link-go">${icon('refresh', 18)} ${s === 'password' ? 'Confirmar senha' : s === 'error' ? 'Tentar de novo' : 'Ligar agora'}</button></div>`}`;
   }
   el.innerHTML = `<div class="card" style="max-width:760px"><h3 style="margin-bottom:10px">${icon('refresh', 18)} Sincronização entre aparelhos</h3>${body}</div>`;
   const on = (id, fn) => { const b = $('#' + id, el); if (b) b.onclick = fn; };
   on('now', async () => { await sync.syncNow(true); toast(sync.state().error ? 'Erro: ' + sync.state().error : 'Sincronizado.', sync.state().error ? 'err' : 'ok'); sincronizacao(el); });
-  on('turn-on', () => openForm({
-    title: 'Ligar sincronização automática', size: 'sm',
-    intro: `Confirme a sua senha (${esc(me.username)}). Ela é conferida no servidor da fazenda, que libera este aparelho.`,
-    fields: [{ name: 'pw', label: 'Sua senha', type: 'password', required: true, autofocus: true }],
-    submitLabel: 'Ligar',
-    onSubmit: async (v) => {
-      if ((await auth.hashPassword(v.pw, me.password_salt)).hash !== me.password_hash) throw new Error('Senha incorreta.');
-      await sync.remoteLogin(me.username, v.pw);
-      sync.init(); await sync.syncNow(true);
-      if (sync.state().error) throw new Error(sync.state().error);
-      toast('Sincronização automática ligada.'); sincronizacao(el);
-    },
-  }));
+  const again = () => sincronizacao(el);
+  on('link-go', () => {
+    const s = sync.linkState();
+    if (s === 'password') return confirmPasswordDialog(again);
+    if (s === 'error') return sync.autoConnect(currentUser()).then(again);
+    openLinkDialog(again);
+  });
 }
 
 function dados(el) {

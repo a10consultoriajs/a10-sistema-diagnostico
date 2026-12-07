@@ -9,6 +9,7 @@ import { computeAlerts, openAlerts } from './alerts.js';
 import * as sync from './sync.js';
 import { readInvite } from './invite.js';
 import { server } from './server.js';
+import { linkBanner, bindLinkBanner } from './link.js';
 
 import * as dashboard from './pages/dashboard.js';
 import * as overview from './pages/overview.js';
@@ -209,7 +210,9 @@ export async function updateNet() {
   const on = navigator.onLine;
   const st = sync.state();
   if (!on) { el.className = 'net net-off'; el.innerHTML = `${icon('wifiOff', 16)}<span class="txt">OFFLINE — ${sync.enabled() ? `aguardando sincronização${pendingCount ? ` (${pendingCount})` : ''}` : 'dados salvos no aparelho'}</span>`; el.title = 'Sem internet. Tudo que for lançado fica salvo neste aparelho.'; }
+  else if (server() && !sync.enabled()) { el.className = 'net net-err'; el.innerHTML = `${icon('alert', 16)}<span class="txt">NÃO SINCRONIZADO</span>`; el.title = 'Este aparelho ainda não está ligado ao servidor da fazenda. Veja o aviso no topo da página.'; }
   else if (st.syncing || (sync.enabled() && pendingCount)) { el.className = 'net net-sync'; el.innerHTML = `${icon('refresh', 16)}<span class="txt">Sincronizando${pendingCount ? ` (${pendingCount})` : ''}</span>`; }
+  else if (sync.enabled() && st.error) { el.className = 'net net-err'; el.innerHTML = `${icon('alert', 16)}<span class="txt">ERRO NA SINCRONIZAÇÃO</span>`; el.title = st.error; }
   else { el.className = 'net net-on'; el.innerHTML = `${icon('wifi', 16)}<span class="txt">ONLINE</span>`; el.title = sync.enabled() ? `Sincronizado${st.last ? ' em ' + fmtDateTime(st.last) : ''}` : 'Dados salvos neste aparelho. Configure a sincronização em Configurações para usar em vários aparelhos.'; }
 }
 window.addEventListener('online', () => { updateNet(); sync.syncNow(); });
@@ -229,10 +232,11 @@ export function render() {
   if (!r) { page.innerHTML = `<div class="empty-state"><h2>Página não encontrada</h2><p><a href="${homeRoute()}">Voltar ao início</a></p></div>`; return; }
   if (r.perm && !allowed(r.perm)) { page.innerHTML = `<div class="card empty-state">${icon('shield', 36)}<h2>Acesso restrito</h2><p>Seu perfil (${esc(auth.currentRole()?.name)}) não tem permissão para esta área.</p><a class="btn btn-primary" href="${homeRoute()}">Voltar</a></div>`; drawNav(); return; }
   try {
-    page.innerHTML = recoveryBanner() + demoBanner();
+    page.innerHTML = linkBanner() + recoveryBanner() + demoBanner();
     const holder = document.createElement('div'); page.appendChild(holder);
     r.fn(holder, { params: r.params, query });
     bindDemoBanner();
+    bindLinkBanner(page, () => { render(); updateNet(); });
   } catch (e) { console.error(e); page.innerHTML = `<div class="card"><h2>Erro ao abrir a página</h2><p class="muted">${esc(e.message)}</p></div>`; }
   drawNav();
   if (samePage) window.scrollTo(0, y); else window.scrollTo(0, 0);
@@ -296,14 +300,23 @@ function loginScreen(msg = '', username = '', { remote = false } = {}) {
     const uname = form.u.value.trim(), pw = form.p.value;
     try {
       if (remote) {
-        await sync.remoteLogin(uname, pw);
+        try { await sync.remoteLogin(uname, pw); }
+        catch (e) { throw /incorretos/.test(e.message) ? new Error(`${e.message} Confira se digitou igual à mensagem de acesso (maiúsculas contam). Se o acesso acabou de ser enviado, peça ao administrador para abrir o sistema dele com internet e enviar de novo.`) : e; }
         await sync.syncNow(true);
         if (sync.state().error) throw new Error(sync.state().error);
         await db.flush();
         if (!db.all('users').length) throw new Error('Não foi possível baixar os dados da fazenda. Tente de novo.');
       }
-      const u = await auth.login(uname, pw);
-      if (!remote) sync.ensureAuto(uname, pw); // liga/renova a sincronização automática em segundo plano
+      let u;
+      try { u = await auth.login(uname, pw); }
+      catch (e) {
+        // a senha pode ter sido trocada em outro aparelho: confere no servidor e baixa a versão nova
+        if (remote || !server() || !navigator.onLine || /Muitas tentativas/.test(e.message)) throw e;
+        try { await sync.remoteLogin(uname, pw); sync.init(); await sync.syncNow(true); await db.flush(); } catch { throw e; }
+        u = await auth.login(uname, pw);
+      }
+      // sincronização obrigatória: liga (ou renova) este aparelho no servidor com o usuário que entrou
+      sync.autoConnect(u, pw);
       if (u.must_change_password) return mustChangeScreen(u);
       history.replaceState(null, '', homeRoute()); start();
     }
@@ -460,6 +473,8 @@ function start() {
   if (!location.hash || location.hash === '#/' || location.hash === '#') location.replace(homeRoute());
   render();
   sync.init(() => { updateNet(); });
+  sync.onLinkChange(() => { rerender(); updateNet(); });
+  sync.autoConnect(auth.currentUser()); // obrigatória: todo aparelho com acesso fica ligado ao servidor
   autoBackup();
 }
 async function autoBackup() {

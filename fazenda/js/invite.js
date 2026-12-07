@@ -2,6 +2,7 @@
 // O aparelho novo se liga sozinho ao servidor da fazenda no login; o link só leva o usuário.
 // O sistema não guarda senhas em texto: a senha da mensagem é sempre a provisória recém-definida.
 import { server } from './server.js';
+import * as sync from './sync.js';
 import { farm } from './config.js';
 import { modal, icon, $, toast } from './ui.js';
 import { esc } from './util.js';
@@ -49,7 +50,7 @@ export function showAccessModal(user, password) {
   const first = esc(String(user.name || '').split(/\s+/)[0]);
   const m = modal({
     title: `Acesso de ${user.name}`, size: 'md',
-    body: `${server() ? '' : `<div class="disclaimer">${icon('alert', 16)} Servidor da fazenda não configurado: no aparelho de ${first} o sistema abriria vazio.</div>`}
+    body: `${server() ? '<div id="acc-srv"></div>' : `<div class="disclaimer">${icon('alert', 16)} Servidor da fazenda não configurado: no aparelho de ${first} o sistema abriria vazio.</div>`}
       <label class="field"><span class="lbl">Mensagem para enviar</span><textarea class="input" id="acc-msg" rows="12" readonly style="font-size:14px;line-height:1.45"></textarea></label>
       <p class="muted small" style="margin:10px 0 0">A mensagem tem a senha provisória: envie só para ${first}. No primeiro acesso, o sistema pede que ${first} crie a senha pessoal, e a provisória deixa de valer.</p>`,
     footer: `<button type="button" class="btn btn-ghost" data-close>Fechar</button><span class="grow"></span>
@@ -64,7 +65,21 @@ export function showAccessModal(user, password) {
     const ok = await copyText(text, ta);
     toast(ok ? 'Acesso copiado. Agora é só colar no WhatsApp ou e-mail.' : 'Não foi possível copiar: selecione o texto e copie manualmente.', ok ? 'ok' : 'warn', 5000);
   };
+  const box = $('#acc-srv', m.el);
+  if (box) checkServer(user, box, first);
   return m;
+}
+
+// Mostra se o acesso (senha nova) já chegou ao servidor: só então funciona no aparelho da pessoa
+async function checkServer(user, box, first) {
+  const set = (cls, html) => { box.className = cls; box.style.margin = '0 0 12px'; box.innerHTML = html; };
+  if (!sync.enabled()) {
+    return set('disclaimer', `${icon('alert', 16)} <b>Este aparelho ainda não está ligado ao servidor da fazenda</b>, então este acesso <b>ainda não funciona</b> no aparelho de ${first}. Feche esta janela, toque em <b>Ligar agora</b> no aviso do topo e depois use "Copiar acesso" de novo.`);
+  }
+  set('form-intro', `${icon('refresh', 16)} Enviando o acesso ao servidor da fazenda…`);
+  const ok = (await sync.sendNow()) && !(await sync.pendingFor('users', user.id));
+  if (ok) set('form-intro', `${icon('check', 16)} <b>Acesso liberado no servidor.</b> Pode enviar: ${first} já consegue entrar de qualquer aparelho.`);
+  else set('disclaimer', `${icon('alert', 16)} <b>O acesso ainda não chegou ao servidor</b> (${esc(sync.state().error || 'sem internet?')}). Ele é enviado sozinho quando a conexão voltar; espere o ícone do topo parar de mostrar "Sincronizando" antes de mandar a mensagem.`);
 }
 
 // Senha provisória fácil de ler e digitar no celular (letras + números)
