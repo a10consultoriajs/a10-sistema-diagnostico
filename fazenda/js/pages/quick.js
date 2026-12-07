@@ -21,8 +21,6 @@ export const QUICK_ACTIONS = [
   { k: 'employee', label: 'Novo funcionário', icon: 'user', perm: 'employees.edit', fn: () => F.employeeForm() },
   { k: 'advance', label: 'Vale', icon: 'money', perm: 'payroll.edit', fn: () => F.advanceForm() },
 ];
-export const quickButtons = () => `<div class="quick">${QUICK_ACTIONS.filter(a => can(a.perm)).map(a => `<button data-qa="${a.k}" class="${a.rose ? 'rose' : ''}"><span class="qi">${icon(a.icon, 18)}</span>+&nbsp;${esc(a.label.toUpperCase())}</button>`).join('')}</div>`;
-export const bindQuick = (root) => $$('[data-qa]', root).forEach(b => b.onclick = () => QUICK_ACTIONS.find(a => a.k === b.dataset.qa).fn());
 
 const TILES = [
   { k: 'ordenha', label: 'Ordenha do turno', sub: 'Lista de vacas: digite os litros e salve tudo', icon: 'milk', perm: 'milk.edit' },

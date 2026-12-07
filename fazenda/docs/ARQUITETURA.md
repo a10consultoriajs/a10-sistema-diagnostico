@@ -140,7 +140,7 @@ Movimentações de estoque geradas por outros registros guardam `ref_table`/`ref
 ## 6. Navegação
 
 ```
-Login ─► Dashboard (ações rápidas, cards, gráficos, alertas)
+Login ─► Dashboard (cards, gráficos, alertas — só desempenho; lançamentos ficam em Lançamento rápido e em cada módulo)
          ├─ Visão geral da fazenda (resumo do proprietário)
          ├─ Lançamento rápido ─► Ordenha do turno (lista de vacas) / formulários curtos
          ├─ Rebanho: Animais ─► Ficha do animal (Resumo · Produção · Reprodução · Saúde · Pesagens · Filhos e genealogia · Histórico)
