@@ -7,6 +7,7 @@ import { esc, normalize, debounce, fmtDateTime, pad, fmtDate } from './util.js';
 import { animalLabel, isActive } from './services.js';
 import { computeAlerts, openAlerts } from './alerts.js';
 import * as sync from './sync.js';
+import { readInvite } from './invite.js';
 
 import * as dashboard from './pages/dashboard.js';
 import * as overview from './pages/overview.js';
@@ -218,6 +219,7 @@ let lastPath = null;
 export function render() {
   if (!auth.currentUser()) return;
   const { path, query } = parseHash();
+  if (path.startsWith('convite')) { location.replace(homeRoute()); return; } // convite aberto com alguém já logado
   if (!path) { location.replace(homeRoute()); return; }
   const r = matchRoute(path);
   const page = $('#page'); if (!page) return;
@@ -266,7 +268,7 @@ window.addEventListener('hashchange', () => { $('.user-menu')?.remove(); render(
 const rerender = debounce(() => { if (!document.querySelector('#page [data-hold].dirty')) render(); updateNet(); }, 120);
 
 // ---------- Login e primeira configuração ----------
-function loginScreen(msg = '') {
+function loginScreen(msg = '', username = '') {
   const f = farm();
   root.innerHTML = `<div class="login-page"><div class="login-card">
     <div class="brand"><img src="${esc(f.logo || 'assets/logo.png')}" alt="${esc(f.name)}"></div>
@@ -281,7 +283,7 @@ function loginScreen(msg = '') {
     </form></div></div>`;
   const form = $('#login-form');
   $('#forgot').onclick = () => forgotScreen(form.u.value);
-  form.u.focus();
+  if (username) { form.u.value = username; form.p.focus(); } else form.u.focus();
   form.onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button', form); btn.disabled = true; btn.textContent = 'Verificando…';
@@ -438,9 +440,10 @@ function forgotScreen(username = '') {
 }
 
 // Aparelho novo: conecta à sincronização e baixa os dados (inclusive usuários) antes do login
-function connectScreen() {
+function connectScreen(invite = null) {
+  const inv = invite?.sync || null;
   root.innerHTML = `<div class="login-page"><div class="login-card"><div class="brand"><img src="assets/logo.png" alt=""></div>
-    <form id="conn-form"><div><h2>Conectar a este aparelho</h2><div class="muted small">Use os dados de sincronização informados pelo administrador (Configurações › Sincronização).</div></div>
+    <form id="conn-form"><div><h2>${inv ? 'Bem-vindo! Conecte este aparelho' : 'Conectar a este aparelho'}</h2><div class="muted small">${inv ? `Os dados de conexão vieram no seu convite. ${inv.pw ? 'Toque em <b>Conectar e baixar dados</b>.' : 'Digite a <b>senha de sincronização</b> que você recebeu e toque em <b>Conectar e baixar dados</b>.'}` : 'Use os dados de sincronização informados pelo administrador (Configurações › Sincronização).'}</div></div>
       <label class="field"><span class="lbl">URL do servidor</span><input class="input" name="url" required placeholder="https://xxxx.supabase.co"></label>
       <label class="field"><span class="lbl">Chave pública</span><input class="input" name="key" required></label>
       <label class="field"><span class="lbl">E-mail de sincronização</span><input class="input" name="email" type="email" required autocomplete="off"></label>
@@ -449,6 +452,10 @@ function connectScreen() {
       <button class="btn btn-primary btn-lg">Conectar e baixar dados</button><button type="button" class="btn btn-ghost" id="conn-back">Voltar</button></form></div></div>`;
   $('#conn-back').onclick = setupScreen;
   const form = $('#conn-form');
+  if (inv) {
+    form.url.value = inv.url || ''; form.key.value = inv.key || ''; form.email.value = inv.email || ''; form.pw.value = inv.pw || '';
+    (inv.pw ? $('button.btn-primary', form) : form.pw).focus();
+  }
   $('#conn-show').onchange = (e) => { form.pw.type = e.target.checked ? 'text' : 'password'; };
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -458,7 +465,7 @@ function connectScreen() {
       if (sync.state().error) throw new Error(sync.state().error);
       await db.flush();
       if (!db.all('users').length) throw new Error('Conectado, mas nenhum usuário foi encontrado no servidor.');
-      loginScreen();
+      loginScreen('', invite?.u || '');
     } catch (err) { $('#conn-err').hidden = false; $('#conn-err').textContent = err.message; btn.disabled = false; btn.textContent = 'Conectar e baixar dados'; }
   };
 }
@@ -492,9 +499,10 @@ export async function boot() {
     db.onChange(() => { if (auth.currentUser()) { auth.refresh(); rerender(); } });
     started = true;
   }
-  if (!db.all('users').length) return setupScreen();
+  const invite = readInvite();
+  if (!db.all('users').length) return invite?.sync && !sync.enabled() ? connectScreen(invite) : setupScreen();
   if (auth.restoreSession()) return auth.currentUser().must_change_password ? mustChangeScreen(auth.currentUser()) : start();
-  loginScreen();
+  loginScreen('', invite?.u || '');
 }
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
