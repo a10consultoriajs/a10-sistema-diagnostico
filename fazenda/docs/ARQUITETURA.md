@@ -200,12 +200,12 @@ Calculados automaticamente a cada alteração (limites em Configurações › Re
 
 **Limites que o administrador deve conhecer**
 - Os dados ficam guardados no navegador do aparelho. O login protege o uso do sistema, mas quem tiver acesso ao aparelho desbloqueado e conhecimento técnico pode ler o banco local. Use aparelhos com senha de bloqueio.
-- Na sincronização, todos os aparelhos usam **uma conta de sincronização da fazenda**; as permissões por perfil são aplicadas pelo aplicativo, não pelo servidor.
+- Na sincronização, o servidor confere a **senha do usuário** e libera cada aparelho com uma chave própria; quem tem acesso lê e grava os dados da fazenda. As permissões por perfil (ex.: Ordenha não vê salários) são aplicadas pelo aplicativo, não pelo servidor. Desativar um usuário corta na hora o acesso dos aparelhos que entraram com ele.
 
 ### Mandar o acesso a uma pessoa ("Copiar acesso")
 Em Configurações › Usuários, o botão **Copiar acesso** (em cada pessoa, menos você mesmo) define uma **senha provisória nova** e monta a mensagem pronta com **link, usuário e senha**, com os botões **Copiar acesso** e **Enviar pelo WhatsApp**. O sistema não guarda senhas em texto, por isso a mensagem sempre leva uma senha recém-definida. A mesma janela abre ao criar um usuário ou redefinir a senha de alguém com "senha provisória".
 
-Com a sincronização ligada, o link é um **convite**: leva a URL, a chave e o e-mail de sincronização (e, se você preencher, a senha de sincronização). No aparelho novo, a tela de conexão abre preenchida e o login já vem com o usuário. Os dados do convite são apagados do endereço assim que a página abre; num aparelho que já está em uso, o convite é ignorado.
+O link leva só o usuário (para o login já vir preenchido). Não há nenhum dado de sincronização para mandar: no aparelho novo, a pessoa entra com usuário e senha e os dados da fazenda descem sozinhos.
 
 ### Entregar o sistema a outra pessoa (sem sincronização)
 1. No seu aparelho, em Configurações › Usuários, crie o usuário da pessoa com **"Senha provisória"** marcada.
@@ -226,17 +226,19 @@ A partir daí o aparelho dela é o principal: o que ela lançar não aparece no 
 
 - O indicador no topo mostra **ONLINE**, **OFFLINE — aguardando sincronização (n)** ou **Sincronizando**.
 - Sem internet tudo continua funcionando (login, lançamentos, relatórios, exportações). Os lançamentos ficam numa fila no aparelho.
-- Com sincronização configurada, a fila é enviada ao voltar a internet (e a cada minuto). Primeiro o aparelho baixa as novidades, depois envia as suas.
+- **Sincronização automática:** o endereço do servidor da fazenda e a chave pública estão em `js/server.js` (podem ser públicos: sozinhos não dão acesso a nada). Em um aparelho novo, a primeira tela é o login: o servidor confere usuário e senha (`fmr_login`), libera uma chave própria do aparelho e os dados são baixados. Daí em diante tudo sincroniza sozinho (a cada minuto, 5 s depois de cada lançamento e quando a internet volta). Primeiro o aparelho baixa as novidades, depois envia as suas.
+- O primeiro acesso de um aparelho precisa de internet; depois, ele funciona offline.
+- Aparelhos que usavam a conta de sincronização antiga (`sync@…`) passam sozinhos para o modo automático no próximo login.
 - Conflito (mesmo registro alterado em dois aparelhos): vale a alteração mais recente — garantido também no servidor por gatilho.
 
 ### Configurar o servidor (Supabase — plano gratuito atende)
 
 1. Crie um projeto em supabase.com.
-2. **SQL Editor** → cole o conteúdo de [`schema.sql`](schema.sql) → **Run**.
-3. **Authentication → Users → Add user**: crie o e-mail e a senha da *conta de sincronização* da fazenda.
-4. **Project Settings → API**: copie a *Project URL* e a chave *anon public*.
-5. No sistema (administrador): **Configurações › Sincronização** → informe URL, chave, e-mail e senha → Conectar.
-6. Em outro aparelho: na primeira tela, toque em **"Já uso o sistema em outro aparelho"**, informe os mesmos dados e entre com o seu usuário.
+2. **SQL Editor** → cole o conteúdo de [`schema.sql`](schema.sql) → **Run**. Rode de novo sempre que o arquivo mudar (é seguro repetir: só cria o que falta e atualiza as funções).
+3. Coloque a *Project URL* e a *Publishable key* (ou *anon public*) em `js/server.js` e publique.
+4. Os dados iniciais sobem pela primeira vez a partir de um aparelho que já tenha os usuários (em Configurações › Sincronização › "Ligar sincronização", ou pela conta de sincronização antiga).
+
+Funções do servidor (todas conferem a chave do aparelho e só aceitam as tabelas do sistema): `fmr_login_salt` e `fmr_login` (login; bloqueio crescente após 5 senhas erradas), `fmr_pull` (receber) e `fmr_push` (enviar). As tabelas não aceitam leitura nem escrita direta pela chave pública.
 
 Ao mudar o modelo (`js/schema.js`), gere o SQL de novo com `node tools/gen-schema.mjs`. Campos novos sem coluna no servidor são guardados na coluna `extra` até o SQL ser atualizado.
 

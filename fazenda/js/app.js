@@ -8,6 +8,7 @@ import { animalLabel, isActive } from './services.js';
 import { computeAlerts, openAlerts } from './alerts.js';
 import * as sync from './sync.js';
 import { readInvite } from './invite.js';
+import { server } from './server.js';
 
 import * as dashboard from './pages/dashboard.js';
 import * as overview from './pages/overview.js';
@@ -268,27 +269,41 @@ window.addEventListener('hashchange', () => { $('.user-menu')?.remove(); render(
 const rerender = debounce(() => { if (!document.querySelector('#page [data-hold].dirty')) render(); updateNet(); }, 120);
 
 // ---------- Login e primeira configuração ----------
-function loginScreen(msg = '', username = '') {
+// remote: aparelho sem dados — o login é conferido no servidor da fazenda e os dados são baixados
+function loginScreen(msg = '', username = '', { remote = false } = {}) {
   const f = farm();
   root.innerHTML = `<div class="login-page"><div class="login-card">
     <div class="brand"><img src="${esc(f.logo || 'assets/logo.png')}" alt="${esc(f.name)}"></div>
     <form id="login-form" autocomplete="on">
-      <div><h2>Entrar no sistema</h2><div class="muted small">${esc(f.name)} · Gestão integrada</div></div>
+      <div><h2>Entrar no sistema</h2><div class="muted small">${esc(f.name)} · Gestão integrada</div>
+        ${remote ? `<div class="form-intro" style="margin:10px 0 0">${icon('download', 16)} Primeiro acesso neste aparelho: entre com o seu usuário e senha. Os dados da fazenda são baixados automaticamente (precisa de internet só agora).</div>` : ''}</div>
       <label class="field"><span class="lbl">Usuário</span><input class="input" name="u" autocomplete="username" autocapitalize="none" required></label>
       <label class="field"><span class="lbl">Senha</span><input class="input" name="p" type="password" autocomplete="current-password" required></label>
       <div class="form-error" id="login-err" ${msg ? '' : 'hidden'}>${esc(msg)}</div>
       <button class="btn btn-primary btn-lg">Entrar</button>
       <button type="button" class="link-btn" id="forgot">Esqueci minha senha</button>
-      <div class="muted small" style="text-align:center">${navigator.onLine ? '' : 'Sem internet: o login funciona offline neste aparelho.'}</div>
+      <div class="muted small" style="text-align:center">${remote ? '' : navigator.onLine ? '' : 'Sem internet: o login funciona offline neste aparelho.'}</div>
+      ${remote ? '<button type="button" class="link-btn small" id="new-install" style="font-weight:500">Instalar como sistema novo, sem dados da fazenda</button>' : ''}
     </form></div></div>`;
   const form = $('#login-form');
-  $('#forgot').onclick = () => forgotScreen(form.u.value);
+  $('#forgot').onclick = () => remote ? toast('Peça ao administrador para usar "Copiar acesso" ou "Redefinir senha" em Configurações › Usuários.', 'warn', 7000) : forgotScreen(form.u.value);
+  const ni = $('#new-install');
+  if (ni) ni.onclick = async () => { if (await confirmDialog('Instalar um sistema novo e vazio neste aparelho? Use isso só se este aparelho <b>não</b> for usar os dados da Fazenda Mar de Rosas.', { ok: 'Instalar sistema novo' })) setupScreen(); };
   if (username) { form.u.value = username; form.p.focus(); } else form.u.focus();
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const btn = $('button', form); btn.disabled = true; btn.textContent = 'Verificando…';
+    const btn = $('button', form); btn.disabled = true; btn.textContent = remote ? 'Baixando os dados da fazenda…' : 'Verificando…';
+    const uname = form.u.value.trim(), pw = form.p.value;
     try {
-      const u = await auth.login(form.u.value, form.p.value);
+      if (remote) {
+        await sync.remoteLogin(uname, pw);
+        await sync.syncNow(true);
+        if (sync.state().error) throw new Error(sync.state().error);
+        await db.flush();
+        if (!db.all('users').length) throw new Error('Não foi possível baixar os dados da fazenda. Tente de novo.');
+      }
+      const u = await auth.login(uname, pw);
+      if (!remote) sync.ensureAuto(uname, pw); // liga/renova a sincronização automática em segundo plano
       if (u.must_change_password) return mustChangeScreen(u);
       history.replaceState(null, '', homeRoute()); start();
     }
@@ -310,10 +325,10 @@ function setupScreen() {
       <div class="form-error" id="setup-err" hidden></div>
       <button class="btn btn-primary btn-lg">Criar e entrar</button>
       <button type="button" class="btn btn-ghost" id="setup-backup">${icon('upload', 18)} Recebi um arquivo de backup</button><input type="file" id="setup-file" accept=".json,application/json" hidden>
-      <button type="button" class="btn btn-ghost" id="setup-sync">${icon('refresh', 18)} Já uso o sistema em outro aparelho</button>
+      ${server() ? `<button type="button" class="btn btn-ghost" id="setup-sync">${icon('user', 18)} Já tenho usuário: entrar</button>` : ''}
     </form></div></div>`;
   const form = $('#setup-form');
-  $('#setup-sync').onclick = connectScreen;
+  if ($('#setup-sync')) $('#setup-sync').onclick = () => loginScreen('', '', { remote: true });
   // Começar a partir de um backup (ex.: o consultor prepara o sistema e envia o arquivo ao dono)
   $('#setup-backup').onclick = () => $('#setup-file').click();
   $('#setup-file').onchange = async (e) => {
@@ -439,37 +454,6 @@ function forgotScreen(username = '') {
   };
 }
 
-// Aparelho novo: conecta à sincronização e baixa os dados (inclusive usuários) antes do login
-function connectScreen(invite = null) {
-  const inv = invite?.sync || null;
-  root.innerHTML = `<div class="login-page"><div class="login-card"><div class="brand"><img src="assets/logo.png" alt=""></div>
-    <form id="conn-form"><div><h2>${inv ? 'Bem-vindo! Conecte este aparelho' : 'Conectar a este aparelho'}</h2><div class="muted small">${inv ? `Os dados de conexão vieram no seu convite. ${inv.pw ? 'Toque em <b>Conectar e baixar dados</b>.' : 'Digite a <b>senha de sincronização</b> que você recebeu e toque em <b>Conectar e baixar dados</b>.'}` : 'Use os dados de sincronização informados pelo administrador (Configurações › Sincronização).'}</div></div>
-      <label class="field"><span class="lbl">URL do servidor</span><input class="input" name="url" required placeholder="https://xxxx.supabase.co"></label>
-      <label class="field"><span class="lbl">Chave pública</span><input class="input" name="key" required></label>
-      <label class="field"><span class="lbl">E-mail de sincronização</span><input class="input" name="email" type="email" required autocomplete="off"></label>
-      <label class="field"><span class="lbl">Senha de sincronização</span><input class="input" name="pw" type="password" required autocomplete="new-password"><span class="hint"><label class="row-flex" style="gap:6px;cursor:pointer"><input type="checkbox" id="conn-show"> Mostrar senha</label></span></label>
-      <div class="form-error" id="conn-err" hidden></div>
-      <button class="btn btn-primary btn-lg">Conectar e baixar dados</button><button type="button" class="btn btn-ghost" id="conn-back">Voltar</button></form></div></div>`;
-  $('#conn-back').onclick = setupScreen;
-  const form = $('#conn-form');
-  if (inv) {
-    form.url.value = inv.url || ''; form.key.value = inv.key || ''; form.email.value = inv.email || ''; form.pw.value = inv.pw || '';
-    (inv.pw ? $('button.btn-primary', form) : form.pw).focus();
-  }
-  $('#conn-show').onchange = (e) => { form.pw.type = e.target.checked ? 'text' : 'password'; };
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = $('button', form); btn.disabled = true; btn.textContent = 'Baixando dados…';
-    try {
-      await sync.connect({ url: form.url.value.trim(), key: form.key.value.trim(), email: form.email.value.trim(), password: form.pw.value });
-      if (sync.state().error) throw new Error(sync.state().error);
-      await db.flush();
-      if (!db.all('users').length) throw new Error('Conectado, mas nenhum usuário foi encontrado no servidor.');
-      loginScreen('', invite?.u || '');
-    } catch (err) { $('#conn-err').hidden = false; $('#conn-err').textContent = err.message; btn.disabled = false; btn.textContent = 'Conectar e baixar dados'; }
-  };
-}
-
 // ---------- Boot ----------
 function start() {
   shell();
@@ -500,7 +484,7 @@ export async function boot() {
     started = true;
   }
   const invite = readInvite();
-  if (!db.all('users').length) return invite?.sync && !sync.enabled() ? connectScreen(invite) : setupScreen();
+  if (!db.all('users').length) return server() ? loginScreen('', invite?.u || '', { remote: true }) : setupScreen();
   if (auth.restoreSession()) return auth.currentUser().must_change_password ? mustChangeScreen(auth.currentUser()) : start();
   loginScreen('', invite?.u || '');
 }

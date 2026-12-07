@@ -10,6 +10,7 @@ import { TABLE_LABELS } from '../db.js';
 import { downloadJSON } from '../export.js';
 import { pageState, listPage, rangeOf } from './common.js';
 import { showAccessModal, suggestPassword } from '../invite.js';
+import { server } from '../server.js';
 
 const TABS = [
   ['geral', 'Fazenda', 'settings.edit'], ['listas', 'Listas e categorias', 'settings.edit'], ['regras', 'Regras e alertas', 'settings.edit'],
@@ -250,24 +251,40 @@ async function backup(el) {
 }
 
 function sincronizacao(el) {
-  const c = sync.config(), st = sync.state();
-  el.innerHTML = `<div class="card" style="max-width:760px"><h3>${icon('refresh', 18)} Sincronização entre aparelhos (opcional)</h3>
-    <p class="muted">Sem sincronização, os dados ficam salvos <b>neste aparelho</b> (funciona 100% offline). Para usar em vários celulares e computadores, conecte a um banco de dados na nuvem (Supabase/PostgreSQL). Os lançamentos feitos sem internet ficam na fila e são enviados automaticamente quando a conexão voltar.</p>
-    ${c?.refresh_token ? `<p>Conectado a <b>${esc(c.url)}</b> como <b>${esc(c.email)}</b>.<br>Última sincronização: <b>${st.last ? fmtDateTime(st.last) : '—'}</b>${st.error ? `<br><span class="delta-down">Erro: ${esc(st.error)}</span>` : ''}</p>
-      <div class="page-actions"><button class="btn btn-primary" id="now">${icon('refresh', 18)} Sincronizar agora</button><button class="btn btn-ghost" id="off">Desconectar</button></div>`
-    : `<div class="form-grid" style="margin-top:12px"><label class="field full"><span class="lbl">URL do projeto</span><input class="input" id="url" placeholder="https://xxxx.supabase.co"></label>
-      <label class="field full"><span class="lbl">Chave pública (anon key)</span><input class="input" id="key"></label>
-      <label class="field"><span class="lbl">E-mail da conta de sincronização</span><input class="input" id="email" type="email" autocomplete="off" placeholder="sync@marderosas.com"></label><label class="field"><span class="lbl">Senha da conta de sincronização</span><input class="input" id="pw" type="password" autocomplete="new-password"><span class="hint"><label class="row-flex" style="gap:6px;cursor:pointer"><input type="checkbox" id="pw-show"> Mostrar senha</label></span></label></div>
-      <div style="margin-top:12px"><button class="btn btn-primary" id="connect">Conectar</button></div>
-      <p class="muted small">Instruções de instalação do banco: arquivo <code>fazenda/docs/schema.sql</code> e <code>fazenda/docs/ARQUITETURA.md</code>.</p>`}</div>`;
+  const c = sync.config(), st = sync.state(), me = currentUser();
+  const status = st.error ? `<p class="delta-down">${icon('alert', 16)} ${esc(st.error)}</p>` : '';
+  const last = `<p>Última sincronização: <b>${st.last ? fmtDateTime(st.last) : (st.syncing ? 'agora…' : '—')}</b></p>`;
+  let body;
+  if (sync.isAuto()) {
+    body = `<p class="badge badge-green" style="font-size:14px;padding:6px 12px">✓ Sincronização automática ativa</p>
+      <p>Este aparelho está ligado ao servidor da fazenda (liberado pelo login de <b>${esc(c.username)}</b>). Tudo o que for lançado aqui vai para os outros aparelhos, e o que for lançado lá aparece aqui, em até 1 minuto. Sem internet, os lançamentos ficam guardados e sobem sozinhos quando a conexão voltar.</p>
+      <p class="muted small">Não é preciso configurar nada: em um aparelho novo, a pessoa só abre o link e entra com o usuário e a senha dela.</p>
+      ${last}${status}<div class="page-actions"><button class="btn btn-primary" id="now">${icon('refresh', 18)} Sincronizar agora</button></div>`;
+  } else if (sync.enabled()) {
+    body = `<p class="badge badge-blue" style="font-size:14px;padding:6px 12px">Sincronização ativa (conta antiga)</p>
+      <p>Este aparelho sincroniza pela conta <b>${esc(c.email || '')}</b>. Na próxima vez que alguém entrar no sistema por aqui, ele passa sozinho para o modo automático. Se quiser, passe agora.</p>
+      ${last}${status}<div class="page-actions"><button class="btn btn-primary" id="now">${icon('refresh', 18)} Sincronizar agora</button><button class="btn btn-ghost" id="turn-on">Passar para o modo automático</button></div>`;
+  } else {
+    body = `<p class="badge badge-gold" style="font-size:14px;padding:6px 12px">Sincronização desligada neste aparelho</p>
+      <p>Os dados deste aparelho ainda não estão no servidor da fazenda. Ao ligar, eles são <b>enviados e somados</b> aos dos outros aparelhos, e daí em diante tudo sincroniza sozinho.</p>
+      ${server() ? `<div class="page-actions"><button class="btn btn-primary" id="turn-on">${icon('refresh', 18)} Ligar sincronização</button></div>` : '<p class="muted">Servidor da fazenda não configurado.</p>'}`;
+  }
+  el.innerHTML = `<div class="card" style="max-width:760px"><h3 style="margin-bottom:10px">${icon('refresh', 18)} Sincronização entre aparelhos</h3>${body}</div>`;
   const on = (id, fn) => { const b = $('#' + id, el); if (b) b.onclick = fn; };
   on('now', async () => { await sync.syncNow(true); toast(sync.state().error ? 'Erro: ' + sync.state().error : 'Sincronizado.', sync.state().error ? 'err' : 'ok'); sincronizacao(el); });
-  on('off', async () => { if (await confirmDialog('Desconectar a sincronização? Os dados continuam neste aparelho.')) { sync.disconnect(); sincronizacao(el); } });
-  const show = $('#pw-show', el); if (show) show.onchange = () => { $('#pw', el).type = show.checked ? 'text' : 'password'; };
-  on('connect', async () => {
-    try { await sync.connect({ url: $('#url', el).value.trim(), key: $('#key', el).value.trim(), email: $('#email', el).value.trim(), password: $('#pw', el).value }); sync.init(); toast('Conectado e sincronizado.'); sincronizacao(el); }
-    catch (e) { toast(e.message, 'err', 6000); }
-  });
+  on('turn-on', () => openForm({
+    title: 'Ligar sincronização automática', size: 'sm',
+    intro: `Confirme a sua senha (${esc(me.username)}). Ela é conferida no servidor da fazenda, que libera este aparelho.`,
+    fields: [{ name: 'pw', label: 'Sua senha', type: 'password', required: true, autofocus: true }],
+    submitLabel: 'Ligar',
+    onSubmit: async (v) => {
+      if ((await auth.hashPassword(v.pw, me.password_salt)).hash !== me.password_hash) throw new Error('Senha incorreta.');
+      await sync.remoteLogin(me.username, v.pw);
+      sync.init(); await sync.syncNow(true);
+      if (sync.state().error) throw new Error(sync.state().error);
+      toast('Sincronização automática ligada.'); sincronizacao(el);
+    },
+  }));
 }
 
 function dados(el) {

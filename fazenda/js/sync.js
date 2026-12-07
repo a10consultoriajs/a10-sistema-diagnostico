@@ -1,16 +1,23 @@
-// Sincronização opcional com servidor (Supabase/PostgreSQL) — permite usar o sistema
-// em vários aparelhos. O aparelho continua sendo a fonte principal: tudo é gravado
-// primeiro localmente (funciona offline) e enviado quando houver internet.
-// Conflitos: vence a alteração mais recente (updated_at).
+// Sincronização com o servidor da fazenda (Supabase/PostgreSQL): o mesmo dado em todos os aparelhos.
+// O aparelho continua sendo a fonte principal: tudo é gravado primeiro localmente (funciona offline)
+// e enviado quando houver internet. Conflitos: vence a alteração mais recente (updated_at).
+//
+// Dois modos de acesso:
+//  - "token" (automático): ao entrar com usuário e senha do sistema, o servidor confere a senha
+//    (fmr_login) e devolve uma chave própria do aparelho; os dados passam por fmr_pull/fmr_push.
+//  - "conta" (antigo): conta de sincronização do Supabase (e-mail/senha), acesso direto às tabelas.
 import * as db from './db.js';
 import { SCHEMA, columnsOf } from './schema.js';
+import { server } from './server.js';
+import { hashPassword } from './auth.js';
 
 const CFG_KEY = 'fmr_sync';
 let st = { syncing: false, last: null, error: null };
 let timer = null, onStatus = () => { };
 
 export const config = () => { try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch { return null; } };
-export const enabled = () => !!config()?.url && !!config()?.refresh_token;
+export const enabled = () => !!config()?.url && !!(config()?.token || config()?.refresh_token);
+export const isAuto = () => config()?.mode === 'token' && !!config()?.token;
 export const state = () => ({ ...st });
 const saveCfg = (c) => localStorage.setItem(CFG_KEY, JSON.stringify(c));
 export const disconnect = () => { localStorage.removeItem(CFG_KEY); st = { syncing: false, last: null, error: null }; onStatus(); };
@@ -34,25 +41,6 @@ async function authRequest(c, body, grant) {
   if (!r.ok) throw authError(r.status, j);
   return { ...c, access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in - 60) * 1000 };
 }
-// Limpa valores colados com o nome da variável (NEXT_PUBLIC_SUPABASE_URL=...), aspas ou espaços
-const cleanPasted = (v) => String(v || '').trim().replace(/^[A-Z0-9_]+\s*=\s*/, '').replace(/^["']|["']$/g, '').trim();
-// Conecta com e-mail/senha da conta de sincronização (a senha não é guardada; só o token)
-export async function connect({ url, key, email, password }) {
-  url = cleanPasted(url).replace(/\/+$/, '');
-  key = cleanPasted(key);
-  email = String(email || '').trim().toLowerCase();
-  if (!/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url)) throw new Error('A URL do projeto deve começar com https:// (ex.: https://xxxx.supabase.co).');
-  let c;
-  try { c = await authRequest({ url, key, email }, { email, password }, 'password'); }
-  catch (e) {
-    // espaço copiado sem querer no começo/fim da senha: tenta de novo sem ele
-    if (e.code === 'invalid_credentials' && password !== password.trim()) c = await authRequest({ url, key, email }, { email, password: password.trim() }, 'password');
-    else throw e;
-  }
-  saveCfg(c);
-  await syncNow(true);
-  return c;
-}
 async function token() {
   let c = config();
   if (!c) throw new Error('Sincronização não configurada');
@@ -64,6 +52,59 @@ async function api(path, opts = {}) {
   const r = await fetch(`${c.url}/rest/v1/${path}`, { ...opts, headers: { apikey: c.key, Authorization: `Bearer ${c.access_token}`, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
   if (!r.ok) { const t = await r.text(); throw new Error(`Servidor: ${r.status} ${t.slice(0, 200)}`); }
   return r.status === 204 ? null : r.json().catch(() => null);
+}
+
+// Chamada às funções do servidor (modo automático). Chaves antigas "anon" (JWT) também vão no Authorization.
+async function rpc(srv, fn, body) {
+  const headers = { apikey: srv.key, 'Content-Type': 'application/json' };
+  if (/^eyJ/.test(srv.key)) headers.Authorization = `Bearer ${srv.key}`;
+  let r;
+  try { r = await fetch(`${srv.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(body) }); }
+  catch { throw new Error('Sem conexão com o servidor da fazenda. Confira a internet.'); }
+  if (r.ok) return r.status === 204 ? null : r.json().catch(() => null);
+  const j = await r.json().catch(() => ({}));
+  const msg = String(j.message || j.msg || '');
+  if (r.status === 404 || j.code === 'PGRST202') throw new Error('O servidor da fazenda ainda não foi atualizado: rode o arquivo schema.sql novo no Supabase (SQL Editor).');
+  if (/acesso negado/i.test(msg)) throw Object.assign(new Error('Este aparelho perdeu o acesso ao servidor (o usuário foi desativado?). Saia e entre de novo.'), { denied: true });
+  if (/muitas tentativas/i.test(msg)) throw new Error('Muitas tentativas de login. Aguarde alguns minutos e tente de novo.');
+  if (/api key/i.test(msg) || r.status === 401) throw new Error('A chave do servidor da fazenda é inválida (js/server.js).');
+  throw new Error(`Servidor: ${r.status} ${msg.slice(0, 200)}`);
+}
+
+// Login no servidor com usuário e senha do sistema: o aparelho recebe a sua própria chave de acesso.
+export async function remoteLogin(username, password) {
+  const srv = server();
+  if (!srv) throw new Error('Servidor da fazenda não configurado.');
+  const salt = await rpc(srv, 'fmr_login_salt', { p_username: String(username).trim() });
+  const bad = () => new Error('Usuário ou senha incorretos.');
+  if (!salt) throw bad();
+  const { hash } = await hashPassword(password, salt);
+  const r = await rpc(srv, 'fmr_login', { p_username: String(username).trim(), p_hash: hash });
+  if (!r?.token) throw bad();
+  saveCfg({ mode: 'token', url: srv.url, key: srv.key, token: r.token, user_id: r.user_id, username: String(username).trim() });
+  return r;
+}
+
+// Depois de um login local: garante que este aparelho sincronize sozinho.
+// Liga o modo automático em aparelhos que já sincronizavam (conta antiga) ou, com fresh=true, em aparelho novo.
+export async function ensureAuto(username, password, { fresh = false } = {}) {
+  if (!server()) return false;
+  // já automático com o mesmo usuário: nada a fazer (outro usuário entrou: a chave passa a ser dele)
+  if (isAuto() && String(config().username || '').toLowerCase() === String(username).trim().toLowerCase()) return true;
+  if (!fresh && !enabled()) return false; // aparelho só local: o administrador liga em Configurações › Sincronização
+  try { await remoteLogin(username, password); init(); return true; }
+  catch (e) { console.warn('sync auto', e.message); return false; }
+}
+
+async function sendRows(t, rows) {
+  const c = config();
+  if (c?.mode === 'token') return rpc(c, 'fmr_push', { p_token: c.token, p_table: t, p_rows: rows });
+  return api(`${t}?on_conflict=id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+}
+async function fetchRows(t, since) {
+  const c = config();
+  if (c?.mode === 'token') return rpc(c, 'fmr_pull', { p_token: c.token, p_table: t, p_since: since, p_limit: 1000 });
+  return api(`${t}?synced_at=gt.${encodeURIComponent(since)}&order=synced_at.asc&limit=1000`);
 }
 
 // Linha local -> linha do servidor (colunas conhecidas + "extra" jsonb com o resto)
@@ -93,7 +134,7 @@ async function push() {
     for (let i = 0; i < items.length; i += 200) {
       const chunk = items.slice(i, i + 200);
       const rows = chunk.map(o => db.get(t, o.id)).filter(Boolean).map(r => toRemote(t, r));
-      if (rows.length) await api(`${t}?on_conflict=id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+      if (rows.length) await sendRows(t, rows);
       await db.outboxDelete(chunk.map(o => o.k));
       sent += rows.length;
     }
@@ -108,7 +149,7 @@ async function pull() {
     const last = await db.metaGet('pull:' + t);
     let since = last ? new Date(new Date(last).getTime() - 120000).toISOString() : '1970-01-01T00:00:00Z';
     for (; ;) {
-      const rows = await api(`${t}?synced_at=gt.${encodeURIComponent(since)}&order=synced_at.asc&limit=1000`);
+      const rows = await fetchRows(t, since);
       if (!rows?.length) break;
       for (const r of rows) {
         const remote = fromRemote(r);
@@ -136,12 +177,16 @@ export async function syncNow(force = false) {
   finally { st.syncing = false; onStatus(); }
 }
 
+let listening = false;
 export function init(statusCb) {
-  onStatus = statusCb || onStatus;
+  if (statusCb) onStatus = statusCb;
   clearInterval(timer);
   if (!enabled()) return;
   syncNow();
   timer = setInterval(syncNow, 60000);
-  let deb;
-  db.onChange(() => { clearTimeout(deb); deb = setTimeout(syncNow, 5000); });
+  if (!listening) {
+    listening = true;
+    let deb;
+    db.onChange(() => { if (!enabled()) return; clearTimeout(deb); deb = setTimeout(syncNow, 5000); });
+  }
 }
