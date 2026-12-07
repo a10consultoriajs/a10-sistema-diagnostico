@@ -22,8 +22,8 @@ removidos em um clique. Usuários de demonstração: `ordenha / ordenha123` e `g
 ## Dados, offline e vários aparelhos
 
 - Tudo é salvo primeiro no aparelho: funciona sem internet e mostra **ONLINE** / **OFFLINE — aguardando sincronização**.
-- Para usar em vários aparelhos, configure a sincronização com um banco PostgreSQL (Supabase) — passo a passo em
-  [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md#12-offline-e-sincronização) e SQL em [`docs/schema.sql`](docs/schema.sql).
+- Vários aparelhos: a sincronização com o servidor da fazenda (PostgreSQL/Supabase) é automática e obrigatória — cada pessoa só
+  entra com usuário e senha. Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md#12-offline-e-sincronização) e SQL em [`docs/schema.sql`](docs/schema.sql).
 - Faça backups em **Configurações › Backup** (há também backup automático diário no aparelho).
 
 ## Documentação
