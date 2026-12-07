@@ -6,7 +6,6 @@ import { icon, $, statCard, chart, COLORS, SERIES } from '../ui.js';
 import { esc, fmtNum, fmtMoney, fmtHours, today, addDays, diffDays, previousRange, periodLabel, fmtDate, fmtMonthShort, monthsOf, num } from '../util.js';
 import { stockValue, lowStock } from '../services.js';
 import { computeAlerts, openAlerts } from '../alerts.js';
-import { quickButtons, bindQuick } from './quick.js';
 import { pageState, periodSelect, bindPeriod, rangeOf } from './common.js';
 
 const pct = (a, b) => b ? ((a - b) / b) * 100 : null;
@@ -15,8 +14,7 @@ const delta = (a, b, unit = '') => { const p = pct(a, b); return p == null ? '' 
 export function render(el) {
   const st = pageState('dash', { period: '30d' });
   el.innerHTML = `<div class="page-head"><div><h1>Dashboard</h1><p class="muted" id="d-range"></p></div><div class="page-actions">${periodSelect(st)}</div></div>
-    ${quickButtons()}<div id="d-body"></div>`;
-  bindQuick(el);
+    <div id="d-body"></div>`;
   bindPeriod(el, st, () => draw(el, st));
   draw(el, st);
 }

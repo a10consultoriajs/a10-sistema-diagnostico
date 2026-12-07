@@ -140,16 +140,6 @@ a.stat:hover { border-color: #CBD8CC; text-decoration: none; }
 .chart-box { position: relative; height: 260px; }
 .chart-box.sm { height: 200px; }
 
-/* ---------- Ações rápidas ---------- */
-.quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
-.quick button {
-  display: flex; align-items: center; gap: 10px; padding: 12px; min-height: 56px; border-radius: 12px; border: 1px solid var(--line);
-  background: #fff; font: inherit; font-weight: 700; font-size: 13.5px; color: var(--green-800); cursor: pointer; text-align: left; box-shadow: var(--shadow);
-}
-.quick button:hover { border-color: var(--green-500); background: var(--green-50); }
-.quick button .qi { width: 32px; height: 32px; border-radius: 9px; background: var(--green-100); display: grid; place-items: center; flex: none; }
-.quick button.rose { color: var(--rose-700); } .quick button.rose .qi { background: var(--rose-100); }
-
 /* ---------- Filtro de período ---------- */
 .period { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .period select, .period input { height: 40px; }
@@ -366,7 +356,6 @@ select.input { padding-right: 32px; }
   .stat { padding: 12px; flex-direction: column; gap: 8px; }
   .stat-ico { width: 36px; height: 36px; }
   .stat-value { font-size: 19px; }
-  .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .modal-wrap { padding: 0; align-items: flex-end; }
   .modal { border-radius: 18px 18px 0 0; max-height: 96vh; }
   .modal-foot { border-radius: 0; position: sticky; bottom: 0; flex-wrap: wrap; }
@@ -380,8 +369,6 @@ select.input { padding-right: 32px; }
   .filters .search-inline { flex-basis: 100%; }
   .filters .period { width: 100%; }
   .filters .period select { flex: 1; }
-  .quick button { font-size: 12.5px; padding: 10px; gap: 8px; }
-  .quick button .qi { width: 28px; height: 28px; }
   .modal-foot .btn-ghost[data-close] { display: none; }
   .modal-foot .btn-lg { flex: 1 1 100%; }
   .demo-banner { font-size: 12.5px; padding: 8px 10px; }
