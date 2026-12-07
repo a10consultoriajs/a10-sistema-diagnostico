@@ -162,6 +162,12 @@ declare v_set text; v_n integer;
 begin
   if fmr_token_user(p_token) is null then raise exception 'fmr: acesso negado' using errcode = '28000'; end if;
   if not (p_table = any (array[${tableList}])) then raise exception 'fmr: tabela invalida %', p_table; end if;
+  -- mesmo login criado em outro aparelho antes de sincronizar: vale o que chega agora (o antigo é excluído)
+  if p_table = 'users' then
+    update users u set deleted_at = now(), active = false, updated_at = now()
+      from jsonb_to_recordset(p_rows) as n(id text, username text, deleted_at timestamptz)
+     where lower(u.username) = lower(n.username) and u.id <> n.id and u.deleted_at is null and n.deleted_at is null;
+  end if;
   select string_agg(format('%I = excluded.%I', column_name, column_name), ', ' order by ordinal_position) into v_set
     from information_schema.columns
    where table_schema = 'public' and table_name = p_table and column_name not in ('id', 'synced_at');
@@ -185,20 +191,29 @@ begin
   return v;
 end $$;
 
--- Servidor novo (sem nenhum usuário): o primeiro aparelho registra o seu usuário e recebe a chave.
--- Com qualquer usuário já gravado, não faz nada (o aparelho precisa entrar com um usuário do servidor).
+-- Primeiro aparelho a entrar pelo login (nenhuma chave de aparelho criada ainda): este aparelho vira a
+-- referência da fazenda. O usuário dele é gravado no servidor (registros antigos com o mesmo login
+-- são excluídos) e ele recebe a chave; em seguida envia os seus dados. Depois disso, não faz mais nada.
 create or replace function fmr_claim(p_user jsonb) returns json
 language plpgsql security definer set search_path = public as $$
-declare v_user users; v_token text;
+declare v_user users; v_set text; v_token text;
 begin
   perform pg_advisory_xact_lock(hashtext('fmr_claim'));
-  if exists (select 1 from users) then return null; end if;
+  if exists (select 1 from device_tokens) then return null; end if;
   v_user := jsonb_populate_record(null::users, p_user);
   if v_user.id is null or coalesce(v_user.username, '') = '' or coalesce(v_user.password_hash, '') = ''
      or not coalesce(v_user.active, false) or v_user.deleted_at is not null then
     raise exception 'fmr: usuario invalido';
   end if;
-  insert into users select v_user.*;
+  v_user.updated_at := now();
+  update users set deleted_at = now(), active = false, updated_at = now()
+   where lower(username) = lower(v_user.username) and id <> v_user.id and deleted_at is null;
+  select string_agg(format('%I = excluded.%I', column_name, column_name), ', ' order by ordinal_position) into v_set
+    from information_schema.columns
+   where table_schema = 'public' and table_name = 'users' and column_name not in ('id', 'synced_at');
+  execute format('insert into users select * from jsonb_populate_record(null::users, $1) on conflict (id) do update set %s', v_set)
+    using to_jsonb(v_user);
+  delete from login_attempts where username = lower(v_user.username);
   v_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
   insert into device_tokens (token, user_id) values (v_token, v_user.id);
   return json_build_object('token', v_token, 'user_id', v_user.id);

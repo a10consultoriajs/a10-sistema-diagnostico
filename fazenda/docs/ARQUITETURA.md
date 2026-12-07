@@ -152,7 +152,7 @@ Login ─► Dashboard (cards, gráficos, alertas — só desempenho; lançament
          ├─ Funcionários: Cadastro ─► Ficha · Salários · Vales · Descontos · Pagamentos
          ├─ Relatórios (37) ─► filtro · imprimir · PDF · Excel
          ├─ Alertas
-         └─ Configurações: Fazenda · Listas · Regras · Usuários · Perfis · Auditoria · Backup · Sincronização · Dados
+         └─ Configurações: Fazenda · Listas · Regras · Usuários · Perfis · Auditoria · Backup · Dados
 ```
 
 A pesquisa global (barra superior) encontra animal (nome, ID, brinco), funcionário, produto, máquina e lote de ração.
@@ -224,10 +224,15 @@ A partir daí o aparelho dela é o principal: o que ela lançar não aparece no 
 
 ## 12. Offline e sincronização
 
-- O indicador no topo mostra **ONLINE**, **OFFLINE — aguardando sincronização (n)** ou **Sincronizando**.
+- O indicador no topo mostra **ONLINE**, **OFFLINE — aguardando sincronização (n)**, **Sincronizando**, **NÃO SINCRONIZADO** ou **ERRO NA SINCRONIZAÇÃO**.
 - Sem internet tudo continua funcionando (login, lançamentos, relatórios, exportações). Os lançamentos ficam numa fila no aparelho.
 - **Sincronização automática:** o endereço do servidor da fazenda e a chave pública estão em `js/server.js` (podem ser públicos: sozinhos não dão acesso a nada). Em um aparelho novo, a primeira tela é o login: o servidor confere usuário e senha (`fmr_login`), libera uma chave própria do aparelho e os dados são baixados. Daí em diante tudo sincroniza sozinho (a cada minuto, 5 s depois de cada lançamento e quando a internet volta). Primeiro o aparelho baixa as novidades, depois envia as suas.
 - O primeiro acesso de um aparelho precisa de internet; depois, ele funciona offline.
+- **Obrigatória e sem tela:** não existe opção de ligar ou desligar. Todo aparelho se liga ao servidor no login e ao abrir o app (sem senha, com a senha gravada no aparelho). Se a chave do aparelho deixar de valer, ele se religa sozinho.
+- O primeiro aparelho a entrar num servidor ainda não usado pelo login (nenhuma chave criada) vira a referência da fazenda: registra o usuário dele (`fmr_claim`) e envia os seus dados, somados aos que já estiverem no servidor.
+- Se o servidor não reconhecer o usuário de um aparelho (dados criados só nele), aparece o aviso fixo **Ligar agora**: entra-se com um usuário que já funciona em outro aparelho (ou com a conta do Supabase) e os dados são enviados e somados.
+- Mesmo login criado em dois aparelhos antes de sincronizar: vale o último enviado (o anterior é excluído no servidor).
+- **Copiar acesso** envia o acesso na hora e mostra se ele já está liberado no servidor.
 - Aparelhos que usavam a conta de sincronização antiga (`sync@…`) passam sozinhos para o modo automático no próximo login.
 - Conflito (mesmo registro alterado em dois aparelhos): vale a alteração mais recente — garantido também no servidor por gatilho.
 
@@ -236,9 +241,9 @@ A partir daí o aparelho dela é o principal: o que ela lançar não aparece no 
 1. Crie um projeto em supabase.com.
 2. **SQL Editor** → cole o conteúdo de [`schema.sql`](schema.sql) → **Run**. Rode de novo sempre que o arquivo mudar (é seguro repetir: só cria o que falta e atualiza as funções).
 3. Coloque a *Project URL* e a *Publishable key* (ou *anon public*) em `js/server.js` e publique.
-4. Os dados iniciais sobem pela primeira vez a partir de um aparelho que já tenha os usuários (em Configurações › Sincronização › "Ligar sincronização", ou pela conta de sincronização antiga).
+4. Os dados iniciais sobem sozinhos do primeiro aparelho que entrar no sistema (ele vira a referência da fazenda).
 
-Funções do servidor (todas conferem a chave do aparelho e só aceitam as tabelas do sistema): `fmr_login_salt` e `fmr_login` (login; bloqueio crescente após 5 senhas erradas), `fmr_pull` (receber) e `fmr_push` (enviar). As tabelas não aceitam leitura nem escrita direta pela chave pública.
+Funções do servidor (todas conferem a chave do aparelho e só aceitam as tabelas do sistema): `fmr_login_salt` e `fmr_login` (login; bloqueio crescente após 5 senhas erradas), `fmr_pull` (receber), `fmr_push` (enviar) e `fmr_claim` (primeiro aparelho). As tabelas não aceitam leitura nem escrita direta pela chave pública.
 
 Ao mudar o modelo (`js/schema.js`), gere o SQL de novo com `node tools/gen-schema.mjs`. Campos novos sem coluna no servidor são guardados na coluna `extra` até o SQL ser atualizado.
 

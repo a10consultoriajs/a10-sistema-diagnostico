@@ -122,7 +122,8 @@ export function autoConnect(user, password = null) {
       let r = null;
       if (salt && password) r = await rpc(srv, 'fmr_login', { p_username: user.username, p_hash: (await hashPassword(password, salt)).hash });
       else if (salt && salt === user.password_salt) r = await rpc(srv, 'fmr_login', { p_username: user.username, p_hash: user.password_hash });
-      else if (!salt) r = await claim(srv, user);
+      // servidor ainda não usado pelo login (nenhum aparelho ligado): este aparelho vira a referência
+      if (!r?.token) r = await claim(srv, user);
       linkUser = user.id;
       if (r?.token) {
         saveCfg({ mode: 'token', url: srv.url, key: srv.key, token: r.token, user_id: r.user_id, username: user.username });
@@ -262,7 +263,11 @@ export async function syncNow(force = false) {
       await pull();
       await push();
       st.last = new Date().toISOString(); st.error = null;
-    } catch (e) { st.error = e.message; console.warn('sync', e); }
+    } catch (e) {
+      st.error = e.message; console.warn('sync', e);
+      // chave do aparelho não vale mais: refaz a ligação sozinho com o usuário que está usando o aparelho
+      if (e.denied && lastUser) { localStorage.removeItem(CFG_KEY); linkUser = null; setTimeout(() => autoConnect(lastUser), 0); }
+    }
     finally { st.syncing = false; running = null; onStatus(); }
   })();
   return running;
