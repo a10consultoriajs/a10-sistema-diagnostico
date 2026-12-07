@@ -443,12 +443,13 @@ function connectScreen() {
     <form id="conn-form"><div><h2>Conectar a este aparelho</h2><div class="muted small">Use os dados de sincronização informados pelo administrador (Configurações › Sincronização).</div></div>
       <label class="field"><span class="lbl">URL do servidor</span><input class="input" name="url" required placeholder="https://xxxx.supabase.co"></label>
       <label class="field"><span class="lbl">Chave pública</span><input class="input" name="key" required></label>
-      <label class="field"><span class="lbl">E-mail de sincronização</span><input class="input" name="email" type="email" required></label>
-      <label class="field"><span class="lbl">Senha de sincronização</span><input class="input" name="pw" type="password" required></label>
+      <label class="field"><span class="lbl">E-mail de sincronização</span><input class="input" name="email" type="email" required autocomplete="off"></label>
+      <label class="field"><span class="lbl">Senha de sincronização</span><input class="input" name="pw" type="password" required autocomplete="new-password"><span class="hint"><label class="row-flex" style="gap:6px;cursor:pointer"><input type="checkbox" id="conn-show"> Mostrar senha</label></span></label>
       <div class="form-error" id="conn-err" hidden></div>
       <button class="btn btn-primary btn-lg">Conectar e baixar dados</button><button type="button" class="btn btn-ghost" id="conn-back">Voltar</button></form></div></div>`;
   $('#conn-back').onclick = setupScreen;
   const form = $('#conn-form');
+  $('#conn-show').onchange = (e) => { form.pw.type = e.target.checked ? 'text' : 'password'; };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button', form); btn.disabled = true; btn.textContent = 'Baixando dados…';

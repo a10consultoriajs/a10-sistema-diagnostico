@@ -15,16 +15,40 @@ export const state = () => ({ ...st });
 const saveCfg = (c) => localStorage.setItem(CFG_KEY, JSON.stringify(c));
 export const disconnect = () => { localStorage.removeItem(CFG_KEY); st = { syncing: false, last: null, error: null }; onStatus(); };
 
+// Mensagens do servidor de autenticação traduzidas, com a dica do que conferir
+function authError(status, j) {
+  const code = j.error_code || j.code || '';
+  const msg = String(j.error_description || j.msg || j.message || '');
+  const e = (text) => Object.assign(new Error(text), { code });
+  if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) return e('E-mail ou senha da conta de sincronização não conferem com o usuário criado no Supabase (Authentication › Users). Marque "Mostrar senha" para conferir o que está no campo.');
+  if (code === 'email_not_confirmed' || /not confirmed/i.test(msg)) return e('A conta de sincronização ainda não foi confirmada. No Supabase, crie o usuário de novo marcando "Auto Confirm User".');
+  if (code === 'email_provider_disabled' || /logins are disabled/i.test(msg)) return e('O login por e-mail está desligado no Supabase: Authentication › Sign In / Providers › Email.');
+  if (/api key/i.test(msg) || status === 401) return e('Chave pública inválida. Use a "Publishable key" (sb_publishable_…) ou a "anon public" do projeto.');
+  return e(msg || `Falha na autenticação (${status})`);
+}
 async function authRequest(c, body, grant) {
-  const r = await fetch(`${c.url}/auth/v1/token?grant_type=${grant}`, { method: 'POST', headers: { apikey: c.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let r;
+  try { r = await fetch(`${c.url}/auth/v1/token?grant_type=${grant}`, { method: 'POST', headers: { apikey: c.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  catch { throw new Error('Não foi possível acessar o servidor. Confira a URL do projeto e a internet.'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error_description || j.msg || j.message || `Falha na autenticação (${r.status})`);
+  if (!r.ok) throw authError(r.status, j);
   return { ...c, access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in - 60) * 1000 };
 }
+// Limpa valores colados com o nome da variável (NEXT_PUBLIC_SUPABASE_URL=...), aspas ou espaços
+const cleanPasted = (v) => String(v || '').trim().replace(/^[A-Z0-9_]+\s*=\s*/, '').replace(/^["']|["']$/g, '').trim();
 // Conecta com e-mail/senha da conta de sincronização (a senha não é guardada; só o token)
 export async function connect({ url, key, email, password }) {
-  url = url.replace(/\/+$/, '');
-  const c = await authRequest({ url, key, email }, { email, password }, 'password');
+  url = cleanPasted(url).replace(/\/+$/, '');
+  key = cleanPasted(key);
+  email = String(email || '').trim().toLowerCase();
+  if (!/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url)) throw new Error('A URL do projeto deve começar com https:// (ex.: https://xxxx.supabase.co).');
+  let c;
+  try { c = await authRequest({ url, key, email }, { email, password }, 'password'); }
+  catch (e) {
+    // espaço copiado sem querer no começo/fim da senha: tenta de novo sem ele
+    if (e.code === 'invalid_credentials' && password !== password.trim()) c = await authRequest({ url, key, email }, { email, password: password.trim() }, 'password');
+    else throw e;
+  }
   saveCfg(c);
   await syncNow(true);
   return c;
