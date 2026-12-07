@@ -116,16 +116,48 @@ function userForm(u = null) {
     },
   });
 }
+// Redefinir a senha de qualquer usuário (administrador). Com "senha provisória",
+// a pessoa cria a própria senha no próximo acesso e recebe um código de recuperação novo.
+function resetPasswordForm(u) {
+  const self = u.id === currentUser().id;
+  openForm({
+    title: `Redefinir senha — ${u.name}`, subtitle: `Usuário: ${esc(u.username)}`, size: 'sm',
+    values: { must_change_password: !self },
+    fields: [
+      { name: 'p1', label: 'Nova senha', type: 'password', required: true, autofocus: true, hint: 'Mínimo 6 caracteres, com letras e números.' },
+      { name: 'p2', label: 'Repita a nova senha', type: 'password', required: true },
+      { name: 'show', label: 'Mostrar senha', type: 'checkbox' },
+      { name: 'must_change_password', label: 'Senha provisória: pedir para a pessoa criar a própria senha no próximo acesso', type: 'checkbox', hint: self ? 'Você está redefinindo a sua própria senha.' : 'Recomendado: assim só a pessoa fica sabendo a senha dela.' },
+    ],
+    onChange: (v, api, ch) => { if (ch === 'show') api.el.querySelectorAll('[data-f="p1"] input, [data-f="p2"] input').forEach(i => { i.type = v.show ? 'text' : 'password'; }); },
+    submitLabel: 'Redefinir senha',
+    onSubmit: async (v) => {
+      const prob = auth.passwordProblem(v.p1);
+      if (prob) throw new Error(prob);
+      if (v.p1 !== v.p2) throw new Error('As senhas não conferem.');
+      await auth.setPassword(u.id, v.p1);
+      if (v.must_change_password) db.update('users', u.id, { must_change_password: true }, { audit: false });
+      toast(v.must_change_password ? `Senha provisória definida para ${u.name}. No próximo acesso, a pessoa cria a própria senha.` : `Senha de ${u.name} redefinida.`, 'ok', 6000);
+    },
+  });
+}
+
 function usuarios(el) {
   el.innerHTML = `<div class="card"><div class="card-head"><h3>Usuários</h3><button class="btn btn-primary" id="new">${icon('plus', 18)} Novo usuário</button></div><div id="t"></div>
     <p class="muted small">Usuários não são excluídos: desative para bloquear o acesso e manter o histórico.${db.all('users').some(u => u.is_demo) ? ' Usuários de demonstração: <b>ordenha / ordenha123</b> e <b>gerente / gerente123</b>.' : ''}</p></div>`;
   $('#new', el).onclick = () => userForm();
   mountTable($('#t', el), { id: 'users', rows: db.all('users'), defaultSort: { key: 'name', dir: 'asc' },
-    columns: [{ key: 'name', label: 'Nome' }, { key: 'username', label: 'Usuário' }, { key: 'role', label: 'Perfil', value: (u) => db.get('roles', u.role_id)?.name, render: (u) => esc(db.get('roles', u.role_id)?.name || '—') },
-      { key: 'emp', label: 'Funcionário', render: (u) => esc(db.get('employees', u.employee_id)?.name || '—'), hideSm: true }, { key: 'last_login', label: 'Último acesso', render: (u) => u.last_login ? fmtDateTime(u.last_login) : '—', hideSm: true },
-      { key: 'rc', label: 'Código de recuperação', value: (u) => u.recovery_hash ? 1 : 0, render: (u) => u.recovery_hash ? badge('Cadastrado', 'green') : badge('Não tem', 'gold'), hideSm: true },
-      { key: 'active', label: 'Situação', render: (u) => (u.active ? badge('Ativo', 'green') : badge('Inativo', 'neutral')) + (u.active && u.must_change_password ? ' ' + badge('Senha provisória', 'gold') : '') }],
+    // colunas mais importantes primeiro, para o botão "Redefinir senha" ficar visível em telas menores
+    columns: [{ key: 'name', label: 'Nome' }, { key: 'username', label: 'Usuário' },
+      { key: 'active', label: 'Situação', render: (u) => (u.active ? badge('Ativo', 'green') : badge('Inativo', 'neutral')) + (u.active && u.must_change_password ? ' ' + badge('Senha provisória', 'gold') : '') },
+      { key: 'acts', label: 'Senha', sortable: false, render: (u) => `<button class="btn btn-sm btn-ghost nowrap" data-reset="${esc(u.id)}">${icon('shield', 15)} Redefinir senha</button>` },
+      { key: 'role', label: 'Perfil', value: (u) => db.get('roles', u.role_id)?.name, render: (u) => esc(db.get('roles', u.role_id)?.name || '—') },
+      { key: 'last_login', label: 'Último acesso', render: (u) => u.last_login ? fmtDateTime(u.last_login) : '—', hideSm: true },
+      { key: 'rc', label: 'Recuperação', value: (u) => u.recovery_hash ? 1 : 0, render: (u) => u.recovery_hash ? badge('Código cadastrado', 'green') : badge('Sem código', 'gold'), hideSm: true },
+      { key: 'emp', label: 'Funcionário', render: (u) => esc(db.get('employees', u.employee_id)?.name || '—'), hideSm: true }],
     onRowClick: (u) => userForm(u) });
+  // delegação: continua funcionando quando a tabela é redesenhada (ordenação)
+  $('#t', el).addEventListener('click', (e) => { const b = e.target.closest('[data-reset]'); if (b) { e.stopPropagation(); resetPasswordForm(db.get('users', b.dataset.reset)); } });
 }
 
 function perfis(el) {
