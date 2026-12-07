@@ -197,12 +197,13 @@ function sincronizacao(el) {
       <div class="page-actions"><button class="btn btn-primary" id="now">${icon('refresh', 18)} Sincronizar agora</button><button class="btn btn-ghost" id="off">Desconectar</button></div>`
     : `<div class="form-grid" style="margin-top:12px"><label class="field full"><span class="lbl">URL do projeto</span><input class="input" id="url" placeholder="https://xxxx.supabase.co"></label>
       <label class="field full"><span class="lbl">Chave pública (anon key)</span><input class="input" id="key"></label>
-      <label class="field"><span class="lbl">E-mail da conta de sincronização</span><input class="input" id="email" type="email"></label><label class="field"><span class="lbl">Senha</span><input class="input" id="pw" type="password"></label></div>
+      <label class="field"><span class="lbl">E-mail da conta de sincronização</span><input class="input" id="email" type="email" autocomplete="off" placeholder="sync@marderosas.com"></label><label class="field"><span class="lbl">Senha da conta de sincronização</span><input class="input" id="pw" type="password" autocomplete="new-password"><span class="hint"><label class="row-flex" style="gap:6px;cursor:pointer"><input type="checkbox" id="pw-show"> Mostrar senha</label></span></label></div>
       <div style="margin-top:12px"><button class="btn btn-primary" id="connect">Conectar</button></div>
       <p class="muted small">Instruções de instalação do banco: arquivo <code>fazenda/docs/schema.sql</code> e <code>fazenda/docs/ARQUITETURA.md</code>.</p>`}</div>`;
   const on = (id, fn) => { const b = $('#' + id, el); if (b) b.onclick = fn; };
   on('now', async () => { await sync.syncNow(true); toast(sync.state().error ? 'Erro: ' + sync.state().error : 'Sincronizado.', sync.state().error ? 'err' : 'ok'); sincronizacao(el); });
   on('off', async () => { if (await confirmDialog('Desconectar a sincronização? Os dados continuam neste aparelho.')) { sync.disconnect(); sincronizacao(el); } });
+  const show = $('#pw-show', el); if (show) show.onchange = () => { $('#pw', el).type = show.checked ? 'text' : 'password'; };
   on('connect', async () => {
     try { await sync.connect({ url: $('#url', el).value.trim(), key: $('#key', el).value.trim(), email: $('#email', el).value.trim(), password: $('#pw', el).value }); sync.init(); toast('Conectado e sincronizado.'); sincronizacao(el); }
     catch (e) { toast(e.message, 'err', 6000); }
