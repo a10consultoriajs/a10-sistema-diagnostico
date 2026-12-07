@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS, LIST_LABELS, farm, alertsCfg, payrollCfg } from '../c
 import { TABLE_LABELS } from '../db.js';
 import { downloadJSON } from '../export.js';
 import { pageState, listPage, rangeOf } from './common.js';
+import { showAccessModal, suggestPassword } from '../invite.js';
 
 const TABS = [
   ['geral', 'Fazenda', 'settings.edit'], ['listas', 'Listas e categorias', 'settings.edit'], ['regras', 'Regras e alertas', 'settings.edit'],
@@ -94,7 +95,7 @@ function userForm(u = null) {
       { name: 'password', label: u ? 'Nova senha (deixe em branco para manter)' : 'Senha', type: 'password', required: !u, hint: 'Mínimo 6 caracteres, com letras e números.' },
       ...(u ? [{ name: 'active', label: 'Usuário ativo (pode entrar no sistema)', type: 'checkbox' }] : []),
       { name: 'must_change_password', label: 'Senha provisória: pedir para a pessoa criar a própria senha no primeiro acesso', type: 'checkbox', default: !u, hint: 'Use ao criar o acesso de outra pessoa (ex.: o dono). No primeiro login ela cria a senha dela e recebe um código de recuperação novo.' },
-      { name: 'new_code', label: u ? `Gerar novo código de recuperação${u.recovery_hash ? ' (o atual deixa de valer)' : ''}` : 'Gerar código de recuperação para este usuário', type: 'checkbox', default: !u, hint: 'O código é mostrado uma única vez. Com ele a pessoa redefine a senha sozinha na tela de login.' },
+      { name: 'new_code', label: u ? `Gerar novo código de recuperação${u.recovery_hash ? ' (o atual deixa de valer)' : ''}` : 'Gerar código de recuperação para este usuário', type: 'checkbox', default: !u, show: (v) => !v.must_change_password, hint: 'O código é mostrado uma única vez. Com ele a pessoa redefine a senha sozinha na tela de login.' },
     ],
     onSubmit: async (v) => {
       if (v.password && auth.passwordProblem(v.password)) throw new Error(auth.passwordProblem(v.password));
@@ -105,12 +106,13 @@ function userForm(u = null) {
         }
         if (v.password) await auth.setPassword(u.id, v.password);
         db.update('users', u.id, { name: v.name, role_id: v.role_id, employee_id: v.employee_id, active: v.active !== false, must_change_password: !!v.must_change_password });
-        if (v.new_code) showRecoveryCodeModal(await auth.setRecoveryCode(u.id), u.username);
+        if (v.password && v.must_change_password && u.id !== currentUser().id) showAccessModal(db.get('users', u.id), v.password);
+        else if (v.new_code) showRecoveryCodeModal(await auth.setRecoveryCode(u.id), u.username);
       } else {
         if (!/^[a-z0-9._-]{3,}$/i.test(v.username)) throw new Error('Usuário: pelo menos 3 letras/números, sem espaços.');
         const nu = await auth.createUser({ name: v.name, username: v.username, password: v.password, role_id: v.role_id, employee_id: v.employee_id });
-        if (v.must_change_password) db.update('users', nu.id, { must_change_password: true }, { audit: false });
-        if (v.new_code) showRecoveryCodeModal(await auth.setRecoveryCode(nu.id), nu.username);
+        if (v.must_change_password) { db.update('users', nu.id, { must_change_password: true }, { audit: false }); showAccessModal(db.get('users', nu.id), v.password); }
+        else if (v.new_code) showRecoveryCodeModal(await auth.setRecoveryCode(nu.id), nu.username);
       }
       toast('Usuário salvo.');
     },
@@ -137,7 +139,29 @@ function resetPasswordForm(u) {
       if (v.p1 !== v.p2) throw new Error('As senhas não conferem.');
       await auth.setPassword(u.id, v.p1);
       if (v.must_change_password) db.update('users', u.id, { must_change_password: true }, { audit: false });
-      toast(v.must_change_password ? `Senha provisória definida para ${u.name}. No próximo acesso, a pessoa cria a própria senha.` : `Senha de ${u.name} redefinida.`, 'ok', 6000);
+      if (v.must_change_password && !self) showAccessModal(db.get('users', u.id), v.p1);
+      else toast(v.must_change_password ? `Senha provisória definida para ${u.name}. No próximo acesso, a pessoa cria a própria senha.` : `Senha de ${u.name} redefinida.`, 'ok', 6000);
+    },
+  });
+}
+
+// "Copiar acesso": define uma senha provisória nova e monta a mensagem com link, usuário e senha.
+// (O sistema não guarda senhas em texto, por isso a mensagem sempre leva uma senha recém-definida.)
+function copyAccessForm(u) {
+  openForm({
+    title: `Copiar acesso — ${u.name}`, size: 'sm',
+    intro: `Para montar a mensagem com <b>link, usuário e senha</b>, o sistema define agora uma <b>senha provisória nova</b> para ${esc(u.name)} (a anterior deixa de valer). No primeiro acesso, ${esc(String(u.name).split(/\s+/)[0])} cria a senha pessoal.`,
+    values: { p1: suggestPassword() },
+    fields: [
+      { name: 'p1', label: 'Senha provisória', required: true, hint: 'Sugestão gerada automaticamente. Pode trocar.' },
+    ],
+    submitLabel: 'Gerar mensagem de acesso',
+    onSubmit: async (v) => {
+      const prob = auth.passwordProblem(v.p1);
+      if (prob) throw new Error(prob);
+      await auth.setPassword(u.id, v.p1);
+      db.update('users', u.id, { must_change_password: true }, { audit: false });
+      showAccessModal(db.get('users', u.id), v.p1);
     },
   });
 }
@@ -150,14 +174,18 @@ function usuarios(el) {
     // colunas mais importantes primeiro, para o botão "Redefinir senha" ficar visível em telas menores
     columns: [{ key: 'name', label: 'Nome' }, { key: 'username', label: 'Usuário' },
       { key: 'active', label: 'Situação', render: (u) => (u.active ? badge('Ativo', 'green') : badge('Inativo', 'neutral')) + (u.active && u.must_change_password ? ' ' + badge('Senha provisória', 'gold') : '') },
-      { key: 'acts', label: 'Senha', sortable: false, render: (u) => `<button class="btn btn-sm btn-ghost nowrap" data-reset="${esc(u.id)}">${icon('shield', 15)} Redefinir senha</button>` },
+      { key: 'acts', label: 'Acesso', sortable: false, render: (u) => `<div class="row-flex" style="gap:6px;flex-wrap:wrap">${u.active && u.id !== currentUser().id ? `<button class="btn btn-sm btn-primary nowrap" data-access="${esc(u.id)}">${icon('arrowOut', 15)} Copiar acesso</button>` : ''}<button class="btn btn-sm btn-ghost nowrap" data-reset="${esc(u.id)}">${icon('shield', 15)} Redefinir senha</button></div>` },
       { key: 'role', label: 'Perfil', value: (u) => db.get('roles', u.role_id)?.name, render: (u) => esc(db.get('roles', u.role_id)?.name || '—') },
       { key: 'last_login', label: 'Último acesso', render: (u) => u.last_login ? fmtDateTime(u.last_login) : '—', hideSm: true },
       { key: 'rc', label: 'Recuperação', value: (u) => u.recovery_hash ? 1 : 0, render: (u) => u.recovery_hash ? badge('Código cadastrado', 'green') : badge('Sem código', 'gold'), hideSm: true },
       { key: 'emp', label: 'Funcionário', render: (u) => esc(db.get('employees', u.employee_id)?.name || '—'), hideSm: true }],
     onRowClick: (u) => userForm(u) });
   // delegação: continua funcionando quando a tabela é redesenhada (ordenação)
-  $('#t', el).addEventListener('click', (e) => { const b = e.target.closest('[data-reset]'); if (b) { e.stopPropagation(); resetPasswordForm(db.get('users', b.dataset.reset)); } });
+  $('#t', el).addEventListener('click', (e) => {
+    const r = e.target.closest('[data-reset]'), a = e.target.closest('[data-access]');
+    if (r) { e.stopPropagation(); resetPasswordForm(db.get('users', r.dataset.reset)); }
+    if (a) { e.stopPropagation(); copyAccessForm(db.get('users', a.dataset.access)); }
+  });
 }
 
 function perfis(el) {

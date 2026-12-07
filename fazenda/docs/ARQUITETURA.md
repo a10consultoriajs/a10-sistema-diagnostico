@@ -202,6 +202,11 @@ Calculados automaticamente a cada alteração (limites em Configurações › Re
 - Os dados ficam guardados no navegador do aparelho. O login protege o uso do sistema, mas quem tiver acesso ao aparelho desbloqueado e conhecimento técnico pode ler o banco local. Use aparelhos com senha de bloqueio.
 - Na sincronização, todos os aparelhos usam **uma conta de sincronização da fazenda**; as permissões por perfil são aplicadas pelo aplicativo, não pelo servidor.
 
+### Mandar o acesso a uma pessoa ("Copiar acesso")
+Em Configurações › Usuários, o botão **Copiar acesso** (em cada pessoa, menos você mesmo) define uma **senha provisória nova** e monta a mensagem pronta com **link, usuário e senha**, com os botões **Copiar acesso** e **Enviar pelo WhatsApp**. O sistema não guarda senhas em texto, por isso a mensagem sempre leva uma senha recém-definida. A mesma janela abre ao criar um usuário ou redefinir a senha de alguém com "senha provisória".
+
+Com a sincronização ligada, o link é um **convite**: leva a URL, a chave e o e-mail de sincronização (e, se você preencher, a senha de sincronização). No aparelho novo, a tela de conexão abre preenchida e o login já vem com o usuário. Os dados do convite são apagados do endereço assim que a página abre; num aparelho que já está em uso, o convite é ignorado.
+
 ### Entregar o sistema a outra pessoa (sem sincronização)
 1. No seu aparelho, em Configurações › Usuários, crie o usuário da pessoa com **"Senha provisória"** marcada.
 2. Em Configurações › Backup, baixe o backup e envie o arquivo à pessoa, junto com o usuário e a senha provisória.
