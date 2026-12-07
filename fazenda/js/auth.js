@@ -94,9 +94,13 @@ const FAIL_KEY = 'fmr_login_fail';
 export async function login(username, password) {
   const f = JSON.parse(localStorage.getItem(FAIL_KEY) || '{"n":0,"t":0}');
   if (f.n >= 5 && Date.now() - f.t < 60000) throw new Error('Muitas tentativas. Aguarde 1 minuto e tente novamente.');
-  const u = db.find('users', x => x.username.toLowerCase() === String(username).trim().toLowerCase());
-  const ok = u && u.active && (await hashPassword(password, u.password_salt)).hash === u.password_hash;
-  if (!ok) {
+  // (o mesmo login pode existir em dois registros, ex.: criado em aparelhos diferentes antes de sincronizar)
+  const name = String(username).trim().toLowerCase();
+  let u = null;
+  for (const c of db.where('users', x => x.username.toLowerCase() === name && x.active)) {
+    if ((await hashPassword(password, c.password_salt)).hash === c.password_hash) { u = c; break; }
+  }
+  if (!u) {
     localStorage.setItem(FAIL_KEY, JSON.stringify({ n: (f.n >= 5 ? 0 : f.n) + 1, t: Date.now() }));
     throw new Error('Usuário ou senha incorretos.');
   }

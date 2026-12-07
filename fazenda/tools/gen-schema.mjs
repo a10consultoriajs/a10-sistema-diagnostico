@@ -185,8 +185,27 @@ begin
   return v;
 end $$;
 
+-- Servidor novo (sem nenhum usuário): o primeiro aparelho registra o seu usuário e recebe a chave.
+-- Com qualquer usuário já gravado, não faz nada (o aparelho precisa entrar com um usuário do servidor).
+create or replace function fmr_claim(p_user jsonb) returns json
+language plpgsql security definer set search_path = public as $$
+declare v_user users; v_token text;
+begin
+  perform pg_advisory_xact_lock(hashtext('fmr_claim'));
+  if exists (select 1 from users) then return null; end if;
+  v_user := jsonb_populate_record(null::users, p_user);
+  if v_user.id is null or coalesce(v_user.username, '') = '' or coalesce(v_user.password_hash, '') = ''
+     or not coalesce(v_user.active, false) or v_user.deleted_at is not null then
+    raise exception 'fmr: usuario invalido';
+  end if;
+  insert into users select v_user.*;
+  v_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  insert into device_tokens (token, user_id) values (v_token, v_user.id);
+  return json_build_object('token', v_token, 'user_id', v_user.id);
+end $$;
+
 revoke all on function fmr_token_user(text) from public, anon, authenticated;
-revoke all on function fmr_login_salt(text), fmr_login(text, text), fmr_push(text, text, jsonb), fmr_pull(text, text, timestamptz, integer) from public;
-grant execute on function fmr_login_salt(text), fmr_login(text, text), fmr_push(text, text, jsonb), fmr_pull(text, text, timestamptz, integer) to anon, authenticated;`);
+revoke all on function fmr_login_salt(text), fmr_login(text, text), fmr_push(text, text, jsonb), fmr_pull(text, text, timestamptz, integer), fmr_claim(jsonb) from public;
+grant execute on function fmr_login_salt(text), fmr_login(text, text), fmr_push(text, text, jsonb), fmr_pull(text, text, timestamptz, integer), fmr_claim(jsonb) to anon, authenticated;`);
 writeFileSync(new URL('../docs/schema.sql', import.meta.url), out.join('\n') + '\n');
 console.log('docs/schema.sql gerado:', Object.keys(SCHEMA).length, 'tabelas,', refs.length, 'relacionamentos');

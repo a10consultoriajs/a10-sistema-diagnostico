@@ -85,16 +85,96 @@ export async function remoteLogin(username, password) {
   return r;
 }
 
-// Depois de um login local: garante que este aparelho sincronize sozinho.
-// Liga o modo automático em aparelhos que já sincronizavam (conta antiga) ou, com fresh=true, em aparelho novo.
-export async function ensureAuto(username, password, { fresh = false } = {}) {
-  if (!server()) return false;
-  // já automático com o mesmo usuário: nada a fazer (outro usuário entrou: a chave passa a ser dele)
-  if (isAuto() && String(config().username || '').toLowerCase() === String(username).trim().toLowerCase()) return true;
-  if (!fresh && !enabled()) return false; // aparelho só local: o administrador liga em Configurações › Sincronização
-  try { await remoteLogin(username, password); init(); return true; }
-  catch (e) { console.warn('sync auto', e.message); return false; }
+// ---------- Ligação obrigatória: todo aparelho com acesso fica ligado ao servidor da fazenda ----------
+// Estado da ligação deste aparelho:
+//  'ok'       ligado (chave do aparelho ou conta antiga)
+//  'offline'  ainda não ligado e sem internet: liga sozinho quando a conexão voltar
+//  'password' o servidor tem outra versão da senha: a pessoa confirma a senha
+//  'unknown'  o servidor não reconhece este usuário/senha: entrar com um usuário que já está no servidor
+//  'error'    outro problema (mensagem em linkError())
+let link = null, linkErr = '', linkUser = null, lastUser = null, linking = null, onLink = () => { };
+export const linkState = () => (server() ? link : null);
+export const linkError = () => linkErr;
+export const onLinkChange = (fn) => { onLink = fn; };
+const setLink = (v, err = '') => { const changed = v !== link || err !== linkErr; link = v; linkErr = err; if (changed) onLink(v); return v; };
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const isNetErr = (e) => /Sem conexão/.test(e?.message || '');
+
+// Servidor vazio: o primeiro aparelho registra o usuário (função fmr_claim; servidor antigo sem ela: null)
+async function claim(srv, user) {
+  try { return await rpc(srv, 'fmr_claim', { p_user: toRemote('users', user) }); }
+  catch (e) { if (/ainda não foi atualizado/.test(e.message)) return null; throw e; }
 }
+
+// Liga este aparelho ao servidor com o usuário que entrou. Chamado em todo login e ao abrir o app.
+// Com a senha digitada, confere no servidor; sem ela (sessão já aberta), usa a senha gravada no aparelho.
+export function autoConnect(user, password = null) {
+  const srv = server();
+  if (!srv || !user) return Promise.resolve(setLink(null));
+  lastUser = user;
+  if (isAuto() && sameName(config().username, user.username)) { init(); return Promise.resolve(setLink('ok')); }
+  // já tentou com este usuário nesta sessão (e não é falta de internet): não repete sem uma senha nova
+  if (!password && linkUser === user.id && link && link !== 'offline' && link !== 'error') return Promise.resolve(link);
+  if (linking) return linking;
+  linking = (async () => {
+    try {
+      const salt = await rpc(srv, 'fmr_login_salt', { p_username: user.username });
+      let r = null;
+      if (salt && password) r = await rpc(srv, 'fmr_login', { p_username: user.username, p_hash: (await hashPassword(password, salt)).hash });
+      else if (salt && salt === user.password_salt) r = await rpc(srv, 'fmr_login', { p_username: user.username, p_hash: user.password_hash });
+      else if (!salt) r = await claim(srv, user);
+      linkUser = user.id;
+      if (r?.token) {
+        saveCfg({ mode: 'token', url: srv.url, key: srv.key, token: r.token, user_id: r.user_id, username: user.username });
+        init(); return setLink('ok');
+      }
+      if (enabled()) { init(); return setLink('ok'); } // continua com a ligação que o aparelho já tinha
+      return setLink(salt && !password ? 'password' : 'unknown');
+    } catch (e) {
+      if (enabled()) { init(); return setLink('ok'); }
+      return isNetErr(e) ? setLink('offline') : setLink('error', e.message);
+    } finally { linking = null; }
+  })();
+  return linking;
+}
+
+// "Ligar agora" com um usuário que já funciona em outro aparelho: o servidor libera este aparelho,
+// os dados dos dois lados são somados e, em seguida, a chave passa para o usuário deste aparelho.
+export async function linkWithUser(username, password, me) {
+  await remoteLogin(username, password);
+  init(); await syncNow(true);
+  if (st.error) throw new Error(st.error);
+  linkUser = null; setLink('ok');
+  if (me && !sameName(username, me.username)) await autoConnect(me);
+  return true;
+}
+// Alternativa do administrador do servidor: conta de sincronização do Supabase (e-mail e senha)
+export async function linkWithAccount(email, password, me) {
+  const srv = server();
+  email = String(email || '').trim().toLowerCase();
+  let c;
+  try { c = await authRequest({ url: srv.url, key: srv.key, email }, { email, password }, 'password'); }
+  catch (e) {
+    if (e.code === 'invalid_credentials' && password !== password.trim()) c = await authRequest({ url: srv.url, key: srv.key, email }, { email, password: password.trim() }, 'password');
+    else throw e;
+  }
+  saveCfg({ ...c, mode: 'account' });
+  init(); await syncNow(true);
+  if (st.error) throw new Error(st.error);
+  linkUser = null; setLink('ok');
+  if (me) await autoConnect(me); // os dados já estão no servidor: passa para a chave do próprio usuário
+  return true;
+}
+// sem internet na hora do login: liga sozinho quando a conexão voltar
+window.addEventListener('online', () => { if (link === 'offline' && lastUser) autoConnect(lastUser); });
+
+// Envia agora o que estiver pendente e diz se chegou ao servidor (ex.: acesso novo de um usuário)
+export async function sendNow() {
+  if (!enabled()) return false;
+  await syncNow(true);
+  return !st.error;
+}
+export async function pendingFor(table, id) { return (await db.outboxAll()).some(o => o.table === table && o.id === id); }
 
 async function sendRows(t, rows) {
   const c = config();
@@ -164,17 +244,28 @@ async function pull() {
   return got;
 }
 
+// force: espera a sincronização em andamento terminar e faz outra completa (quem chama precisa do resultado)
+let running = null;
 export async function syncNow(force = false) {
-  if (!enabled() || st.syncing || (!navigator.onLine && !force)) return;
-  st.syncing = true; onStatus();
-  try {
-    // baixa primeiro (um aparelho novo recebe as configurações reais antes de enviar as suas padrão);
-    // o servidor também só aceita a versão mais recente de cada registro (gatilho em schema.sql)
-    await pull();
-    await push();
-    st.last = new Date().toISOString(); st.error = null;
-  } catch (e) { st.error = e.message; console.warn('sync', e); }
-  finally { st.syncing = false; onStatus(); }
+  if (!enabled() || (!navigator.onLine && !force)) return;
+  if (running) {
+    if (!force) return running;
+    await running;
+    if (running) return running; // outra chamada já começou uma nova rodada
+  }
+  running = (async () => {
+    st.syncing = true; onStatus();
+    try {
+      // baixa primeiro (um aparelho novo recebe as configurações reais antes de enviar as suas padrão);
+      // o servidor também só aceita a versão mais recente de cada registro (gatilho em schema.sql)
+      await db.flush();
+      await pull();
+      await push();
+      st.last = new Date().toISOString(); st.error = null;
+    } catch (e) { st.error = e.message; console.warn('sync', e); }
+    finally { st.syncing = false; running = null; onStatus(); }
+  })();
+  return running;
 }
 
 let listening = false;
