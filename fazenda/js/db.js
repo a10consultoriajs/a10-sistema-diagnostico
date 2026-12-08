@@ -163,7 +163,9 @@ export function insert(table, data, { audit = true, description } = {}) {
   return row;
 }
 
-export function update(table, id, patch, { audit = true, description } = {}) {
+// keepTs: não muda updated_at (ex.: último acesso) — assim um aparelho desatualizado não sobrepõe
+// alterações mais novas feitas em outro aparelho (ex.: senha trocada), que continuam valendo na sincronização.
+export function update(table, id, patch, { audit = true, description, keepTs = false } = {}) {
   const old = mem[table].get(id);
   if (!old) throw new Error(`Registro não encontrado (${table}/${id})`);
   const changes = {};
@@ -173,7 +175,7 @@ export function update(table, id, patch, { audit = true, description } = {}) {
     if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) changes[k] = [a ?? null, b ?? null];
   }
   if (!Object.keys(changes).length) return old;
-  const row = { ...old, ...patch, updated_at: nowISO() };
+  const row = { ...old, ...patch, updated_at: keepTs ? old.updated_at : nowISO() };
   mem[table].set(id, row);
   persist(table, row);
   if (audit) {
