@@ -77,7 +77,6 @@ h3 { font-size: 15px; font-weight: 700; }
 .net-on { background: var(--green-100); color: var(--green-700); }
 .net-off { background: var(--gold-100); color: #7A5A12; }
 .net-sync { background: var(--blue-100); color: var(--blue-600); }
-.net-err { background: var(--rose-100); color: var(--rose-700); }
 .user-chip { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border-radius: 99px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
 .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--green-600); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 .user-menu { position: absolute; right: 16px; top: 56px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.14); min-width: 220px; padding: 6px; z-index: 60; }

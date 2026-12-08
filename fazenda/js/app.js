@@ -3,13 +3,12 @@ import * as db from './db.js';
 import * as auth from './auth.js';
 import { ensureDefaults, farm } from './config.js';
 import { icon, $, $$, toast, confirmDialog, recoveryCodeHTML, bindRecoveryCode, showRecoveryCodeModal } from './ui.js';
-import { esc, normalize, debounce, fmtDateTime, pad, fmtDate } from './util.js';
+import { esc, normalize, debounce, pad, fmtDate } from './util.js';
 import { animalLabel, isActive } from './services.js';
 import { computeAlerts, openAlerts } from './alerts.js';
 import * as sync from './sync.js';
 import { readInvite } from './invite.js';
 import { server } from './server.js';
-import { linkBanner, bindLinkBanner } from './link.js';
 
 import * as dashboard from './pages/dashboard.js';
 import * as overview from './pages/overview.js';
@@ -206,14 +205,12 @@ function bindSearch() {
 let pendingCount = 0;
 export async function updateNet() {
   const el = $('#net'); if (!el) return;
-  try { pendingCount = sync.enabled() ? await db.outboxCount() : 0; } catch { }
-  const on = navigator.onLine;
-  const st = sync.state();
-  if (!on) { el.className = 'net net-off'; el.innerHTML = `${icon('wifiOff', 16)}<span class="txt">OFFLINE — ${sync.enabled() ? `aguardando sincronização${pendingCount ? ` (${pendingCount})` : ''}` : 'dados salvos no aparelho'}</span>`; el.title = 'Sem internet. Tudo que for lançado fica salvo neste aparelho.'; }
-  else if (server() && !sync.enabled()) { el.className = 'net net-err'; el.innerHTML = `${icon('alert', 16)}<span class="txt">NÃO SINCRONIZADO</span>`; el.title = 'Este aparelho ainda não está ligado ao servidor da fazenda. Veja o aviso no topo da página.'; }
-  else if (st.syncing || (sync.enabled() && pendingCount)) { el.className = 'net net-sync'; el.innerHTML = `${icon('refresh', 16)}<span class="txt">Sincronizando${pendingCount ? ` (${pendingCount})` : ''}</span>`; }
-  else if (sync.enabled() && st.error) { el.className = 'net net-err'; el.innerHTML = `${icon('alert', 16)}<span class="txt">ERRO NA SINCRONIZAÇÃO</span>`; el.title = st.error; }
-  else { el.className = 'net net-on'; el.innerHTML = `${icon('wifi', 16)}<span class="txt">ONLINE</span>`; el.title = sync.enabled() ? `Sincronizado${st.last ? ' em ' + fmtDateTime(st.last) : ''}` : 'Dados salvos neste aparelho. Configure a sincronização em Configurações para usar em vários aparelhos.'; }
+  // como num site: só aparece quando está sem internet (os lançamentos ficam guardados e sobem sozinhos)
+  if (navigator.onLine) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  try { pendingCount = await db.outboxCount(); } catch { }
+  el.style.display = ''; el.className = 'net net-off';
+  el.innerHTML = `${icon('wifiOff', 16)}<span class="txt">SEM INTERNET</span>`;
+  el.title = `Sem internet. O que for lançado fica guardado neste aparelho e é enviado sozinho quando a internet voltar${pendingCount ? ` (${pendingCount} guardado${pendingCount > 1 ? 's' : ''})` : ''}.`;
 }
 window.addEventListener('online', () => { updateNet(); sync.syncNow(); });
 window.addEventListener('offline', updateNet);
@@ -232,11 +229,10 @@ export function render() {
   if (!r) { page.innerHTML = `<div class="empty-state"><h2>Página não encontrada</h2><p><a href="${homeRoute()}">Voltar ao início</a></p></div>`; return; }
   if (r.perm && !allowed(r.perm)) { page.innerHTML = `<div class="card empty-state">${icon('shield', 36)}<h2>Acesso restrito</h2><p>Seu perfil (${esc(auth.currentRole()?.name)}) não tem permissão para esta área.</p><a class="btn btn-primary" href="${homeRoute()}">Voltar</a></div>`; drawNav(); return; }
   try {
-    page.innerHTML = linkBanner() + recoveryBanner() + demoBanner();
+    page.innerHTML = recoveryBanner() + demoBanner();
     const holder = document.createElement('div'); page.appendChild(holder);
     r.fn(holder, { params: r.params, query });
     bindDemoBanner();
-    bindLinkBanner(page, () => { render(); updateNet(); });
   } catch (e) { console.error(e); page.innerHTML = `<div class="card"><h2>Erro ao abrir a página</h2><p class="muted">${esc(e.message)}</p></div>`; }
   drawNav();
   if (samePage) window.scrollTo(0, y); else window.scrollTo(0, 0);
@@ -287,12 +283,9 @@ function loginScreen(msg = '', username = '', { remote = false } = {}) {
       <button class="btn btn-primary btn-lg">Entrar</button>
       <button type="button" class="link-btn" id="forgot">Esqueci minha senha</button>
       <div class="muted small" style="text-align:center">${remote ? '' : navigator.onLine ? '' : 'Sem internet: o login funciona offline neste aparelho.'}</div>
-      ${remote ? '<button type="button" class="link-btn small" id="new-install" style="font-weight:500">Instalar como sistema novo, sem dados da fazenda</button>' : ''}
     </form></div></div>`;
   const form = $('#login-form');
   $('#forgot').onclick = () => remote ? toast('Peça ao administrador para usar "Copiar acesso" ou "Redefinir senha" em Configurações › Usuários.', 'warn', 7000) : forgotScreen(form.u.value);
-  const ni = $('#new-install');
-  if (ni) ni.onclick = async () => { if (await confirmDialog('Instalar um sistema novo e vazio neste aparelho? Use isso só se este aparelho <b>não</b> for usar os dados da Fazenda Mar de Rosas.', { ok: 'Instalar sistema novo' })) setupScreen(); };
   if (username) { form.u.value = username; form.p.focus(); } else form.u.focus();
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -315,8 +308,11 @@ function loginScreen(msg = '', username = '', { remote = false } = {}) {
         try { await sync.remoteLogin(uname, pw); sync.init(); await sync.syncNow(true); await db.flush(); } catch { throw e; }
         u = await auth.login(uname, pw);
       }
-      // sincronização obrigatória: liga (ou renova) este aparelho no servidor com o usuário que entrou
-      sync.autoConnect(u, pw);
+      // como um site: com internet, o servidor da fazenda confere o usuário e a senha
+      if (!remote && server() && navigator.onLine) {
+        const s = await Promise.race([sync.autoConnect(u, pw), new Promise(r => setTimeout(() => r('lento'), 12000))]);
+        if (s === 'denied') { auth.logout(); throw new Error('Usuário ou senha incorretos.'); }
+      }
       if (u.must_change_password) return mustChangeScreen(u);
       history.replaceState(null, '', homeRoute()); start();
     }
@@ -470,11 +466,14 @@ function forgotScreen(username = '') {
 // ---------- Boot ----------
 function start() {
   shell();
-  if (!location.hash || location.hash === '#/' || location.hash === '#') location.replace(homeRoute());
+  if (!location.hash || location.hash === '#/' || location.hash === '#' || location.hash.startsWith('#/instalar-novo')) location.replace(homeRoute());
   render();
   sync.init(() => { updateNet(); });
-  sync.onLinkChange(() => { rerender(); updateNet(); });
-  sync.autoConnect(auth.currentUser()); // obrigatória: todo aparelho com acesso fica ligado ao servidor
+  // o servidor deixou de aceitar este usuário/senha (ex.: senha trocada em outro aparelho): pede o login de novo
+  sync.onLinkChange((s) => {
+    if (s === 'denied' && auth.currentUser() && $('#side-nav')) { const un = auth.currentUser().username; auth.logout(); loginScreen('Entre de novo com o seu usuário e senha.', un); }
+  });
+  sync.autoConnect(auth.currentUser());
   autoBackup();
 }
 async function autoBackup() {
@@ -499,7 +498,8 @@ export async function boot() {
     started = true;
   }
   const invite = readInvite();
-  if (!db.all('users').length) return server() ? loginScreen('', invite?.u || '', { remote: true }) : setupScreen();
+  // aparelho sem dados: login no servidor da fazenda (#/instalar-novo: sistema novo e vazio, só para quem instala)
+  if (!db.all('users').length) return server() && !location.hash.startsWith('#/instalar-novo') ? loginScreen('', invite?.u || '', { remote: true }) : setupScreen();
   if (auth.restoreSession()) return auth.currentUser().must_change_password ? mustChangeScreen(auth.currentUser()) : start();
   loginScreen('', invite?.u || '');
 }

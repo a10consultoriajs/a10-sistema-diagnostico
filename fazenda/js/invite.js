@@ -70,16 +70,15 @@ export function showAccessModal(user, password) {
   return m;
 }
 
-// Mostra se o acesso (senha nova) já chegou ao servidor: só então funciona no aparelho da pessoa
+// Mostra se o acesso (senha nova) já foi liberado: só então funciona no aparelho da pessoa
 async function checkServer(user, box, first) {
   const set = (cls, html) => { box.className = cls; box.style.margin = '0 0 12px'; box.innerHTML = html; };
-  if (!sync.enabled()) {
-    return set('disclaimer', `${icon('alert', 16)} <b>Este aparelho ainda não está ligado ao servidor da fazenda</b>, então este acesso <b>ainda não funciona</b> no aparelho de ${first}. Feche esta janela, toque em <b>Ligar agora</b> no aviso do topo e depois use "Copiar acesso" de novo.`);
-  }
-  set('form-intro', `${icon('refresh', 16)} Enviando o acesso ao servidor da fazenda…`);
+  const notYet = `${icon('alert', 16)} <b>O acesso ainda não foi liberado</b> (sem internet?). Espere a internet voltar e use "Copiar acesso" de novo antes de enviar.`;
+  if (!sync.enabled()) return set('disclaimer', notYet);
+  set('form-intro', `${icon('refresh', 16)} Liberando o acesso…`);
   const ok = (await sync.sendNow()) && !(await sync.pendingFor('users', user.id));
-  if (ok) set('form-intro', `${icon('check', 16)} <b>Acesso liberado no servidor.</b> Pode enviar: ${first} já consegue entrar de qualquer aparelho.`);
-  else set('disclaimer', `${icon('alert', 16)} <b>O acesso ainda não chegou ao servidor</b> (${esc(sync.state().error || 'sem internet?')}). Ele é enviado sozinho quando a conexão voltar; espere o ícone do topo parar de mostrar "Sincronizando" antes de mandar a mensagem.`);
+  if (ok) set('form-intro', `${icon('check', 16)} <b>Acesso liberado.</b> Pode enviar: ${first} já consegue entrar de qualquer aparelho.`);
+  else set('disclaimer', notYet);
 }
 
 // Senha provisória fácil de ler e digitar no celular (letras + números)
