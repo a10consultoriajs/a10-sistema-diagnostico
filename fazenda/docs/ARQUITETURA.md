@@ -224,15 +224,17 @@ A partir daí o aparelho dela é o principal: o que ela lançar não aparece no 
 
 ## 12. Offline e sincronização
 
-- O indicador no topo mostra **ONLINE**, **OFFLINE — aguardando sincronização (n)**, **Sincronizando**, **NÃO SINCRONIZADO** ou **ERRO NA SINCRONIZAÇÃO**.
+- Como num site, não há nada de sincronização na tela. O topo só mostra **SEM INTERNET** quando a conexão cai.
 - Sem internet tudo continua funcionando (login, lançamentos, relatórios, exportações). Os lançamentos ficam numa fila no aparelho.
 - **Sincronização automática:** o endereço do servidor da fazenda e a chave pública estão em `js/server.js` (podem ser públicos: sozinhos não dão acesso a nada). Em um aparelho novo, a primeira tela é o login: o servidor confere usuário e senha (`fmr_login`), libera uma chave própria do aparelho e os dados são baixados. Daí em diante tudo sincroniza sozinho (a cada minuto, 5 s depois de cada lançamento e quando a internet volta). Primeiro o aparelho baixa as novidades, depois envia as suas.
 - O primeiro acesso de um aparelho precisa de internet; depois, ele funciona offline.
-- **Obrigatória e sem tela:** não existe opção de ligar ou desligar. Todo aparelho se liga ao servidor no login e ao abrir o app (sem senha, com a senha gravada no aparelho). Se a chave do aparelho deixar de valer, ele se religa sozinho.
+- **Login como num site:** com internet, o servidor confere usuário e senha a cada login. Usuário ou senha que o servidor não aceita não entram, e a sessão aberta num aparelho volta para o login se a senha foi trocada em outro. Sem internet, entra-se com a senha guardada no aparelho. Não existe opção de ligar ou desligar: ao abrir o app, o aparelho se liga sozinho (e se religa se a chave dele deixar de valer).
 - O primeiro aparelho a entrar num servidor ainda não usado pelo login (nenhuma chave criada) vira a referência da fazenda: registra o usuário dele (`fmr_claim`) e envia os seus dados, somados aos que já estiverem no servidor.
-- Se o servidor não reconhecer o usuário de um aparelho (dados criados só nele), aparece o aviso fixo **Ligar agora**: entra-se com um usuário que já funciona em outro aparelho (ou com a conta do Supabase) e os dados são enviados e somados.
+- Um aparelho com dados que o servidor não conhece só entra com um usuário da fazenda. Os dados dele são então enviados e somados.
+- Sistema novo e vazio, independente do servidor: só pelo endereço `#/instalar-novo`, para quem instala.
 - Mesmo login criado em dois aparelhos antes de sincronizar: vale o último enviado (o anterior é excluído no servidor).
-- **Copiar acesso** envia o acesso na hora e mostra se ele já está liberado no servidor.
+- **Copiar acesso** envia o acesso na hora e mostra **Acesso liberado** quando a pessoa já consegue entrar.
+- O último acesso de cada usuário é gravado sem mudar a versão do registro, para um aparelho desatualizado não desfazer uma senha trocada em outro.
 - Aparelhos que usavam a conta de sincronização antiga (`sync@…`) passam sozinhos para o modo automático no próximo login.
 - Conflito (mesmo registro alterado em dois aparelhos): vale a alteração mais recente — garantido também no servidor por gatilho.
 

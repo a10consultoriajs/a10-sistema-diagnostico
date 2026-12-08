@@ -106,7 +106,7 @@ export async function login(username, password) {
   }
   localStorage.removeItem(FAIL_KEY);
   user = u; loadRole(); db.setAuditUser(u);
-  db.update('users', u.id, { last_login: nowISO() }, { audit: false });
+  db.update('users', u.id, { last_login: nowISO() }, { audit: false, keepTs: true });
   user = db.get('users', u.id);
   touch();
   return user;
