@@ -1,7 +1,7 @@
 // Indicadores calculados a partir dos dados reais (usados no painel, fichas e relatórios).
 import * as db from './db.js';
 import { inRange, daysOf, monthsOf, num, sum, round, groupBy, today, addDays, toISODate, parseDate, monthKey } from './util.js';
-import { isActive, isPregnant, animalName } from './services.js';
+import { isActive, isPregnant, pregnancyKind, animalName } from './services.js';
 
 // ---------- Rebanho ----------
 export const entryDate = (a) => a.entry_date || a.birth_date || (a.created_at || '').slice(0, 10);
@@ -10,8 +10,12 @@ export function herdCounts() {
   const active = all.filter(isActive);
   return {
     total: all.length, active: active.length,
-    producing: active.filter(a => a.status === 'Em produção').length,
+    producing: active.filter(a => a.status === 'Lactação').length, // vacas em lactação
+    dry: active.filter(a => a.status === 'Vaca seca').length,
     pregnant: active.filter(isPregnant).length,
+    pregnantCows: active.filter(a => pregnancyKind(a) === 'vaca').length,
+    pregnantHeifers: active.filter(a => pregnancyKind(a) === 'novilha').length,
+    discarded: all.filter(a => a.status === 'Descarte').length,
     females: active.filter(a => a.sex === 'F').length, males: active.filter(a => a.sex === 'M').length,
   };
 }

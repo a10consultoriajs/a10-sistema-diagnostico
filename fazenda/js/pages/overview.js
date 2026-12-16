@@ -31,8 +31,8 @@ function draw(el, st) {
     out.push(block('Rebanho', 'cow', kv([
       ['Quantidade (ativos)', fmtNum(h.active, 0), `${fmtNum(h.total, 0)} cadastrados`],
       ['Nascimentos', fmtNum(St.birthsIn(r).length, 0)], ['Mortalidade', fmtNum(St.deathsIn(r).length, 0)],
-      ['Gestantes', fmtNum(h.pregnant, 0), `${due.length} parto(s) nos próximos 30 dias`],
-      ['Coberturas / IA', fmtNum(repro.length, 0), 'no período'], ['Em produção', fmtNum(h.producing, 0)],
+      ['Prenhas', fmtNum(h.pregnant, 0), `${fmtNum(h.pregnantCows, 0)} vaca(s) · ${fmtNum(h.pregnantHeifers, 0)} novilha(s) · ${due.length} parto(s) nos próximos 30 dias`],
+      ['Coberturas / IA', fmtNum(repro.length, 0), 'no período'], ['Lactação', fmtNum(h.producing, 0), 'vacas em lactação'], ['Vacas secas', fmtNum(h.dry, 0)],
     ]), '#/rebanho/animais'));
   }
   if (can('milk.view')) {

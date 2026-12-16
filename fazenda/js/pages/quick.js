@@ -13,6 +13,7 @@ export const QUICK_ACTIONS = [
   { k: 'birth', label: 'Nascimento', icon: 'star', perm: 'births.edit', fn: () => F.birthForm() },
   { k: 'milk', label: 'Produção', icon: 'milk', perm: 'milk.edit', fn: () => F.milkForm() },
   { k: 'death', label: 'Mortalidade', icon: 'trendDown', perm: 'deaths.edit', fn: () => F.deathForm(), rose: true },
+  { k: 'discard', label: 'Descarte', icon: 'arrowOut', perm: 'herd.edit', fn: () => F.discardForm(), rose: true },
   { k: 'dist', label: 'Distribuição de ração', icon: 'truck', perm: 'feed.edit', fn: () => F.distributionForm() },
   { k: 'fab', label: 'Fabricar ração', icon: 'factory', perm: 'feed.edit', fn: () => F.fabricationForm() },
   { k: 'in', label: 'Entrada estoque', icon: 'arrowIn', perm: 'inventory.edit', fn: () => F.stockInForm() },
@@ -34,6 +35,7 @@ const TILES = [
   { k: 'weight', label: 'Pesagem', sub: 'Animal → peso', icon: 'scale', perm: 'weights.edit', fn: () => F.weightForm() },
   { k: 'health', label: 'Vacina / tratamento', sub: 'Baixa o produto do estoque', icon: 'health', perm: 'health.edit', fn: () => F.healthForm() },
   { k: 'death', label: 'Mortalidade', sub: 'Registrar morte', icon: 'trendDown', perm: 'deaths.edit' },
+  { k: 'discard', label: 'Descarte', sub: 'Animal vendido: dar baixa no rebanho', icon: 'arrowOut', perm: 'herd.edit' },
 ];
 
 export function render(el, { query }) {
@@ -48,11 +50,11 @@ export function render(el, { query }) {
   });
 }
 
-// Planilha de ordenha: todas as vacas em produção numa lista, um campo por vaca
+// Planilha de ordenha: todas as vacas em lactação numa lista, um campo por vaca
 export function milkingSheet(el, query = {}) {
   const st = pageState('ordenha', { date: today(), shift: new Date().getHours() < 12 ? 'manha' : 'tarde' });
   if (!can('milk.edit')) { el.innerHTML = '<div class="card empty-state">Sem permissão para registrar produção.</div>'; return; }
-  const cows = db.where('animals', a => a.status === 'Em produção' && a.sex === 'F').sort((a, b) => S.animalName(a).localeCompare(S.animalName(b), 'pt-BR'));
+  const cows = db.where('animals', a => a.status === 'Lactação' && a.sex === 'F').sort((a, b) => S.animalName(a).localeCompare(S.animalName(b), 'pt-BR'));
   const existing = (id) => db.find('milk_production', m => m.animal_id === id && m.date === st.date && m.shift === st.shift);
   const yesterday = (id) => db.find('milk_production', m => m.animal_id === id && m.date === addDays(st.date, -1) && m.shift === st.shift);
   el.innerHTML = `<div class="crumbs"><a href="#/rapido">Lançamento rápido</a> › Ordenha</div>
@@ -62,7 +64,7 @@ export function milkingSheet(el, query = {}) {
         <div class="choice" style="flex:1">${[['manha', 'Manhã'], ['tarde', 'Tarde']].map(([k, l]) => `<button class="choice-btn ${st.shift === k ? 'on' : ''}" data-shift="${k}">${l}</button>`).join('')}</div></div>
       <div class="milk-list">${cows.length ? cows.map(a => { const e = existing(a.id), y = yesterday(a.id); return `<div class="milk-row ${e ? 'done' : ''}" data-id="${a.id}">
           <div class="mr-name"><b>${esc(S.animalName(a))}</b><span class="muted small">#${S.animalCode(a)}${a.tag ? ' · brinco ' + esc(a.tag) : ''}${y ? ` · ontem ${fmtNum(y.liters)} L` : ''}</span></div>
-          <input class="input" inputmode="decimal" placeholder="L" value="${e ? String(e.liters).replace('.', ',') : ''}" aria-label="Litros de ${esc(S.animalName(a))}"></div>`; }).join('') : '<div class="empty-state">Nenhuma vaca com situação "Em produção". Cadastre ou atualize a situação dos animais.</div>'}</div>
+          <input class="input" inputmode="decimal" placeholder="L" value="${e ? String(e.liters).replace('.', ',') : ''}" aria-label="Litros de ${esc(S.animalName(a))}"></div>`; }).join('') : '<div class="empty-state">Nenhuma vaca com situação "Lactação". Cadastre ou atualize a situação dos animais.</div>'}</div>
       <div class="muted small" style="margin-top:10px">Vaca que não está na lista? Use <a href="#" id="o-one">produção de 1 animal</a>.</div>
       <div class="sticky-save"><div class="grow" id="o-total"></div><button class="btn btn-primary btn-lg" id="o-save">${icon('check', 18)} Salvar ordenha</button></div>
     </div>`;

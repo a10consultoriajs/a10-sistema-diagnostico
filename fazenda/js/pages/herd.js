@@ -6,10 +6,10 @@ import * as St from '../stats.js';
 import { can } from '../auth.js';
 import { icon, $, badge } from '../ui.js';
 import { esc, fmtDate, fmtNum, fmtAge, today, diffDays, inRange, sum, groupBy, num, fmtKg } from '../util.js';
-import { ANIMAL_STATUS, list } from '../config.js';
+import { ANIMAL_STATUS, PREGNANT_STATUS, list } from '../config.js';
 import { listPage, cellMain, sumBox, rangeOf } from './common.js';
 
-export const statusTone = { 'Ativo': 'green', 'Em produção': 'blue', 'Seco': 'neutral', 'Gestante': 'rose', 'Vendido': 'gold', 'Morto': 'dark', 'Transferido': 'gold', 'Outro': 'neutral' };
+export const statusTone = { 'Ativo': 'green', 'Lactação': 'blue', 'Vaca seca': 'neutral', 'Vaca prenha': 'rose', 'Novilha prenha': 'rose', 'Descarte': 'gold', 'Vendido': 'gold', 'Morto': 'dark', 'Transferido': 'gold', 'Outro': 'neutral' };
 export const statusBadge = (s) => badge(s, statusTone[s] || 'neutral');
 export const animalLink = (id, extraName) => { const a = db.get('animals', id); return a ? `<a href="#/animal/${a.id}">${esc(S.animalName(a))}</a> <span class="muted small">#${S.animalCode(a)}</span>` : (extraName ? esc(extraName) + ' <span class="muted small">(não cadastrado)</span>' : '<span class="muted">—</span>'); };
 const animalText = (id, name) => { const a = db.get('animals', id); return a ? S.animalLabel(a) : (name || ''); };
@@ -25,7 +25,7 @@ export function animals(el) {
     defaults: { status: 'ativos' },
     filters: [
       { type: 'search', key: 'q', placeholder: 'Nome, brinco ou ID…', text: (a) => `${a.name} ${a.tag} ${S.animalCode(a)} ${a.code}` },
-      { type: 'select', key: 'status', label: 'Situação', options: [['ativos', 'Somente ativos'], ...ANIMAL_STATUS.map(s => [s, s])], match: (a, v) => v === 'ativos' ? S.isActive(a) : a.status === v },
+      { type: 'select', key: 'status', label: 'Situação', options: [['ativos', 'Somente ativos'], ['prenhas', 'Prenhas (vacas e novilhas)'], ['fora', 'Fora do rebanho (descarte, vendidos, mortos…)'], ...ANIMAL_STATUS.map(s => [s, s])], match: (a, v) => v === 'ativos' ? S.isActive(a) : v === 'prenhas' ? S.isPregnant(a) : v === 'fora' ? !S.isActive(a) : a.status === v },
       { type: 'select', key: 'sex', label: 'Sexo', options: [['F', 'Fêmeas'], ['M', 'Machos']], match: (a, v) => a.sex === v },
       { type: 'select', key: 'breed', label: 'Raça', options: () => list('breeds'), match: (a, v) => a.breed === v },
       { type: 'select', key: 'category', label: 'Categoria', options: () => list('herd_categories'), match: (a, v) => a.category === v },
@@ -40,11 +40,11 @@ export function animals(el) {
       { key: 'breed', label: 'Raça', hideSm: true },
       { key: 'birth_date', label: 'Idade', text: (a) => fmtAge(a.birth_date), render: (a) => fmtAge(a.birth_date), hideSm: true },
       { key: 'category', label: 'Categoria', hideSm: true },
-      { key: 'status', label: 'Situação', render: (a) => statusBadge(a.status) + (a.status !== 'Gestante' && S.isPregnant(a) ? ' ' + badge('Gestante', 'rose') : '') },
+      { key: 'status', label: 'Situação', render: (a) => statusBadge(a.status) + (!PREGNANT_STATUS.includes(a.status) && S.isPregnant(a) ? ' ' + badge('Prenha', 'rose') : '') },
       { key: 'current_weight', label: 'Peso', align: 'right', value: (a) => num(a.current_weight) || null, render: (a) => a.current_weight ? fmtKg(a.current_weight) : '—', hideSm: true },
       { key: 'milk', label: 'Leite hoje', align: 'right', value: (a) => sum(milkToday.get(a.id) || [], m => m.liters) || null, render: (a) => milkToday.get(a.id) ? `${fmtNum(sum(milkToday.get(a.id), m => m.liters))} L` : '', hideSm: true },
     ],
-    summary: (rows) => sumBox([['Animais listados', fmtNum(rows.length, 0)], ['Fêmeas', fmtNum(rows.filter(a => a.sex === 'F').length, 0)], ['Machos', fmtNum(rows.filter(a => a.sex === 'M').length, 0)], ['Em produção', fmtNum(rows.filter(a => a.status === 'Em produção').length, 0)]]),
+    summary: (rows) => sumBox([['Animais listados', fmtNum(rows.length, 0)], ['Fêmeas', fmtNum(rows.filter(a => a.sex === 'F').length, 0)], ['Machos', fmtNum(rows.filter(a => a.sex === 'M').length, 0)], ['Lactação', fmtNum(rows.filter(a => a.status === 'Lactação').length, 0)], ['Vacas secas', fmtNum(rows.filter(a => a.status === 'Vaca seca').length, 0)], ['Prenhas', fmtNum(rows.filter(S.isPregnant).length, 0)]]),
     onRowClick: (a) => { location.hash = `#/animal/${a.id}`; },
   });
 }
@@ -124,7 +124,7 @@ export function repro(el) {
       { key: 'expected_calving', label: 'Previsão do parto', text: (r) => fmtDate(r.expected_calving), render: (r) => { if (!r.expected_calving || r.pregnancy_status === 'Negativa') return '—'; const d = diffDays(t, r.expected_calving); return `${fmtDate(r.expected_calving)}${r.actual_calving ? '' : ` <span class="small ${d < 0 ? 'delta-down' : 'muted'}">${d < 0 ? `(${-d} d atraso)` : `(em ${d} d)`}</span>`}`; } },
       { key: 'actual_calving', label: 'Parto real', text: (r) => fmtDate(r.actual_calving), render: (r) => r.actual_calving ? fmtDate(r.actual_calving) : '—' },
     ],
-    summary: () => { const all = db.all('animal_reproduction').filter(r => !r.actual_calving); return sumBox([['Gestantes', fmtNum(all.filter(r => r.pregnancy_status === 'Confirmada').length, 0)], ['Aguardando diagnóstico', fmtNum(all.filter(r => (r.pregnancy_status || 'Aguardando') === 'Aguardando').length, 0)], ['Partos nos próximos 30 dias', fmtNum(all.filter(r => r.pregnancy_status === 'Confirmada' && r.expected_calving && diffDays(t, r.expected_calving) <= 30 && diffDays(t, r.expected_calving) >= 0).length, 0)], ['Partos atrasados', fmtNum(all.filter(r => r.pregnancy_status === 'Confirmada' && r.expected_calving < t).length, 0)]]); },
+    summary: () => { const all = db.all('animal_reproduction').filter(r => !r.actual_calving); return sumBox([['Prenhas', fmtNum(all.filter(r => r.pregnancy_status === 'Confirmada').length, 0)], ['Aguardando diagnóstico', fmtNum(all.filter(r => (r.pregnancy_status || 'Aguardando') === 'Aguardando').length, 0)], ['Partos nos próximos 30 dias', fmtNum(all.filter(r => r.pregnancy_status === 'Confirmada' && r.expected_calving && diffDays(t, r.expected_calving) <= 30 && diffDays(t, r.expected_calving) >= 0).length, 0)], ['Partos atrasados', fmtNum(all.filter(r => r.pregnancy_status === 'Confirmada' && r.expected_calving < t).length, 0)]]); },
     onRowClick: (r) => can('repro.edit') ? F.reproForm(r.id) : (location.hash = `#/animal/${r.animal_id}`),
   });
 }

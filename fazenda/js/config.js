@@ -2,8 +2,20 @@
 // em Configurações; o código lê sempre do banco (db.setting), nunca direto destas constantes.
 import * as db from './db.js';
 
-export const ANIMAL_STATUS = ['Ativo', 'Em produção', 'Seco', 'Gestante', 'Vendido', 'Morto', 'Transferido', 'Outro'];
-export const INACTIVE_STATUS = ['Vendido', 'Morto', 'Transferido'];
+// Situação do animal. "Descarte" = vendido para dar baixa no rebanho (sai das contagens, fica no histórico).
+export const ANIMAL_STATUS = ['Ativo', 'Lactação', 'Vaca seca', 'Vaca prenha', 'Novilha prenha', 'Descarte', 'Vendido', 'Morto', 'Transferido', 'Outro'];
+export const INACTIVE_STATUS = ['Descarte', 'Vendido', 'Morto', 'Transferido'];
+export const PREGNANT_STATUS = ['Vaca prenha', 'Novilha prenha'];
+// Nomes antigos (versões anteriores do app ou aparelhos com a versão antiga guardada) -> nomes atuais.
+// A troca é feita ao ler os dados, então nada salvo com o nome antigo se perde ou some das contagens.
+const LEGACY_STATUS = { 'Em produção': 'Lactação', 'Seco': 'Vaca seca' };
+export function normalizeAnimal(a) {
+  if (!a || !a.status) return a;
+  if (LEGACY_STATUS[a.status]) return { ...a, status: LEGACY_STATUS[a.status] };
+  if (a.status === 'Gestante') return { ...a, status: /novilha/i.test(a.category || '') ? 'Novilha prenha' : 'Vaca prenha' };
+  return a;
+}
+db.setNormalizer('animals', normalizeAnimal);
 export const MACHINE_STATUS = ['Disponível', 'Em uso', 'Manutenção', 'Parada', 'Vendida'];
 export const EMPLOYEE_STATUS = ['Ativo', 'Afastado', 'Férias', 'Desligado'];
 export const SHIFTS = [['manha', 'Manhã'], ['tarde', 'Tarde']];

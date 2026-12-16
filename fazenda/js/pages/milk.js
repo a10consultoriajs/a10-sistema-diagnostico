@@ -13,11 +13,11 @@ import { listPage, pageState, periodSelect, bindPeriod, rangeOf, sumBox } from '
 export function register(el) {
   const t = today();
   const rows = db.where('milk_production', m => m.date === t);
-  const producing = db.count('animals', a => a.status === 'Em produção');
+  const producing = db.count('animals', a => a.status === 'Lactação');
   const by = groupBy(rows, m => m.shift);
   el.innerHTML = `${pageHead('Registrar produção', 'Escolha a forma mais rápida para o seu dia. O total diário (manhã + tarde) é calculado automaticamente.')}
     <div class="qgrid" style="margin-bottom:18px">
-      ${can('milk.edit') ? `<button class="qtile" data-go="sheet"><span class="qi">${icon('list', 26)}</span><b>Ordenha do turno</b><span>Todas as vacas em produção numa lista</span></button>
+      ${can('milk.edit') ? `<button class="qtile" data-go="sheet"><span class="qi">${icon('list', 26)}</span><b>Ordenha do turno</b><span>Todas as vacas em lactação numa lista</span></button>
       <button class="qtile" data-go="one"><span class="qi">${icon('droplet', 26)}</span><b>Um animal</b><span>Selecionar animal → litros → salvar</span></button>` : ''}
     </div>
     <div class="stats">${statCard({ label: 'Hoje — manhã', value: `${fmtNum(sum(by.get('manha') || [], m => m.liters))} L`, sub: `${(by.get('manha') || []).length} de ${producing} vacas`, icon: 'milk', tone: 'blue' })}

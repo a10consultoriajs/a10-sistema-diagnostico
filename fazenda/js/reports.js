@@ -92,7 +92,17 @@ export const REPORTS = [
         return { month: x.month, count: x.count, births: St.birthsIn(r).length, deaths: St.deathsIn(r).length, entries: db.count('animals', a => a.origin !== 'Nascido na fazenda' && inRange(St.entryDate(a), r)), exits: db.count('animals', a => a.exit_date && a.status !== 'Morto' && inRange(a.exit_date, r)) };
       });
       return { summary: [['Rebanho atual', St.herdCounts().active]], chart: { type: 'line', labels: rows.map(r => fmtMonth(r.month)), data: rows.map(r => r.count), label: 'Animais' },
-        columns: [col('month', 'Mês', 'month'), col('count', 'Rebanho no fim do mês', 'int'), col('births', 'Nascimentos', 'int'), col('entries', 'Entradas (compras)', 'int'), col('deaths', 'Mortes', 'int'), col('exits', 'Saídas (vendas/transf.)', 'int')], rows };
+        columns: [col('month', 'Mês', 'month'), col('count', 'Rebanho no fim do mês', 'int'), col('births', 'Nascimentos', 'int'), col('entries', 'Entradas (compras)', 'int'), col('deaths', 'Mortes', 'int'), col('exits', 'Saídas (descarte/vendas/transf.)', 'int')], rows };
+    } },
+  { id: 'rebanho-descartes', cat: 'rebanho', title: 'Descartes e saídas', defaultPeriod: 'year',
+    build: (f) => {
+      const rows = db.where('animals', a => a.exit_date && a.status !== 'Morto' && !S.isActive(a) && inRange(a.exit_date, f.range)).sort((a, b) => a.exit_date.localeCompare(b.exit_date));
+      const g = [...groupBy(rows, a => a.status)];
+      return {
+        summary: [['Saídas no período', rows.length], ...g.map(([k, v]) => [k, v.length])],
+        columns: [col('date', 'Data', 'date'), col('code', 'ID'), col('name', 'Animal'), col('tag', 'Brinco'), col('sex', 'Sexo'), col('category', 'Categoria'), col('status', 'Situação'), col('reason', 'Motivo'), col('before', 'Situação antes')],
+        rows: rows.map(a => ({ date: a.exit_date, code: S.animalCode(a), name: S.animalName(a), tag: a.tag, sex: S.sexLabel(a.sex), category: a.category, status: a.status, reason: a.exit_reason, before: a.exit_status_before })),
+      };
     } },
 
   // ---------------- PRODUÇÃO ----------------
