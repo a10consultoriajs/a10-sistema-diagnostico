@@ -61,14 +61,17 @@ export function animalForm(id = null, preset = {}) {
       { type: 'section', label: 'Entrada e situação' },
       { name: 'entry_date', label: 'Data de entrada na fazenda', type: 'date' },
       { name: 'origin', label: 'Origem', type: 'select', options: opts('origins') },
-      { name: 'status', label: 'Situação', type: 'select', options: ANIMAL_STATUS, required: true, hint: a ? 'Para registrar morte use o módulo Mortalidade (guarda a causa).' : '' },
+      { name: 'status', label: 'Situação', type: 'select', options: ANIMAL_STATUS, required: true, hint: 'Lactação = vaca dando leite · Vaca seca = parou de dar leite · Descarte = vendido para dar baixa no rebanho (fica no histórico).' + (a ? ' Para registrar morte use o módulo Mortalidade (guarda a causa).' : '') },
       { name: 'exit_date', label: 'Data de saída', type: 'date', show: (v) => INACTIVE_STATUS.includes(v.status) },
+      { name: 'exit_reason', label: 'Motivo da saída', placeholder: 'Ex.: baixa produção, idade, problema de casco…', show: (v) => INACTIVE_STATUS.includes(v.status) && v.status !== 'Morto', hint: 'Obrigatório no descarte. Fica guardado na ficha e no histórico do animal.' },
       { name: 'photo', label: 'Foto', type: 'photo' },
       notes,
     ],
     danger: danger('animals', id),
     onSubmit: (v) => {
       if (!a && v.status === 'Morto') throw new Error('Para registrar um animal morto, cadastre-o e depois use Mortalidade.');
+      if (v.status === 'Descarte' && !String(v.exit_reason || '').trim()) throw new Error('Informe o motivo do descarte.');
+      if (v.status === 'Descarte' && a && a.status !== 'Descarte' && S.isActive(a)) v.exit_status_before = a.status;
       const r = S.saveAnimal(v, id);
       toast(a ? 'Animal atualizado.' : `Animal cadastrado com ID #${S.animalCode(r)}.`);
       if (!a) location.hash = `#/animal/${r.id}`;
@@ -132,6 +135,25 @@ export function deathForm(preset = {}) {
       const a = db.get('animals', v.animal_id);
       if (!await confirmDialog(`Confirmar a morte de <b>${esc(S.animalLabel(a))}</b>?`, { ok: 'Confirmar', danger: true })) return false;
       S.registerDeath(v); toast('Mortalidade registrada.');
+    },
+  });
+}
+
+// Descarte: animal vendido para dar baixa no rebanho. Sai das contagens; ficha e histórico continuam.
+export function discardForm(preset = {}) {
+  openForm({
+    title: 'Descarte (dar baixa)', values: { date: today(), ...preset },
+    intro: 'O animal passa para a situação <b>Descarte</b> e sai das contagens do rebanho e do painel. A ficha, a data e o motivo continuam no histórico.',
+    fields: [
+      { name: 'animal_id', label: 'Animal', type: 'ref', source: 'animal', required: true },
+      infoBox((v) => animalInfo(v.animal_id)),
+      dateF('Data do descarte'),
+      { name: 'reason', label: 'Motivo do descarte', required: true, placeholder: 'Ex.: baixa produção, idade, vendido para o frigorífico…' },
+    ],
+    onSubmit: async (v) => {
+      const a = db.get('animals', v.animal_id);
+      if (!await confirmDialog(`Dar baixa (descarte) em <b>${esc(S.animalLabel(a))}</b>? O histórico do animal continua guardado.`, { ok: 'Confirmar descarte', danger: true })) return false;
+      S.registerDiscard(v); toast('Descarte registrado. O animal saiu do rebanho ativo.');
     },
   });
 }

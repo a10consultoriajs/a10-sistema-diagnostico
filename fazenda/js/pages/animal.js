@@ -6,7 +6,7 @@ import * as St from '../stats.js';
 import { can } from '../auth.js';
 import { icon, $, $$, badge, tabs, mountTable, chart, COLORS } from '../ui.js';
 import { esc, fmtDate, fmtNum, fmtAge, fmtKg, today, addDays, diffDays, num, sum, fmtDateTime } from '../util.js';
-import { shiftLabel } from '../config.js';
+import { shiftLabel, PREGNANT_STATUS } from '../config.js';
 import { statusBadge, animalLink } from './herd.js';
 import { pageState, periodSelect, bindPeriod, rangeOf, sumBox } from './common.js';
 import { TABLE_LABELS } from '../db.js';
@@ -27,11 +27,12 @@ export function render(el, { params, query }) {
         <div style="flex:1;min-width:220px">
           <div class="animal-id">ID: ${S.animalCode(a)}${a.tag ? ` · BRINCO ${esc(a.tag)}` : ''}</div>
           <h1 style="font-size:28px;margin:2px 0 6px">${esc(S.animalName(a))}</h1>
-          <div class="chip-list">${statusBadge(a.status)} ${preg && a.status !== 'Gestante' ? badge('Gestante', 'rose') : ''} ${badge(S.sexLabel(a.sex), a.sex === 'F' ? 'rose' : 'blue')} ${a.breed ? badge(a.breed, 'neutral') : ''} ${a.category ? badge(a.category, 'neutral') : ''}</div>
+          <div class="chip-list">${statusBadge(a.status)} ${preg && !PREGNANT_STATUS.includes(a.status) ? badge('Prenha', 'rose') : ''} ${badge(S.sexLabel(a.sex), a.sex === 'F' ? 'rose' : 'blue')} ${a.breed ? badge(a.breed, 'neutral') : ''} ${a.category ? badge(a.category, 'neutral') : ''}</div>
         </div>
         <div class="page-actions no-print">
           ${can('milk.edit') && a.sex === 'F' && S.isActive(a) ? `<button class="btn btn-primary" data-a="milk">${icon('milk', 18)} Produção</button>` : ''}
           ${can('herd.edit') ? `<button class="btn btn-ghost" data-a="edit">${icon('edit', 18)} Editar</button>` : ''}
+          ${can('herd.edit') && S.isActive(a) ? `<button class="btn btn-ghost" data-a="discard">${icon('trendDown', 18)} Descarte</button>` : ''}
           <button class="btn btn-ghost" onclick="window.print()">${icon('printer', 18)}</button>
         </div>
       </div>
@@ -49,7 +50,8 @@ export function render(el, { params, query }) {
         <div><dt>Origem</dt><dd>${esc(a.origin || '—')}</dd></div>
         <div><dt>Entrada na fazenda</dt><dd>${fmtDate(a.entry_date)}</dd></div>
         <div><dt>Peso ao nascer</dt><dd>${a.birth_weight ? fmtKg(a.birth_weight) : '—'}</dd></div>
-        ${a.exit_date ? `<div><dt>Saída</dt><dd>${fmtDate(a.exit_date)}</dd></div>` : ''}
+        ${a.exit_date ? `<div><dt>Saída</dt><dd>${fmtDate(a.exit_date)} · ${esc(a.status)}</dd></div>` : ''}
+        ${a.exit_reason && !S.isActive(a) ? `<div><dt>Motivo da saída</dt><dd>${esc(a.exit_reason)}</dd></div>` : ''}
         ${preg ? `<div><dt>Parto previsto</dt><dd>${fmtDate(preg.expected_calving)}</dd></div>` : ''}
       </dl>
       ${a.notes ? `<p class="muted" style="margin:12px 0 0">${esc(a.notes)}</p>` : ''}
@@ -57,6 +59,7 @@ export function render(el, { params, query }) {
     ${tabs(TABS.filter(([k]) => k !== 'producao' || a.sex === 'F'), st.tab)}
     <div id="tab-body"></div>`;
   $('[data-a=edit]', el) && ($('[data-a=edit]', el).onclick = () => F.animalForm(a.id));
+  $('[data-a=discard]', el) && ($('[data-a=discard]', el).onclick = () => F.discardForm({ animal_id: a.id }));
   $('[data-a=milk]', el) && ($('[data-a=milk]', el).onclick = () => F.milkForm(null, { animal_id: a.id }));
   $$('[data-tab]', el).forEach(b => b.onclick = () => { st.tab = b.dataset.tab; history.replaceState(null, '', `#/animal/${a.id}?tab=${st.tab}`); render(el, { params, query: {} }); });
   const body = $('#tab-body', el);
@@ -222,7 +225,7 @@ function timeline(a) {
   S.children(a.id).forEach(c => push(c.birth_date, a.sex === 'F' ? 'Parto — novo nascimento' : 'Nascimento de filho(a)', `${S.animalName(c)} (#${S.animalCode(c)}, ${S.sexLabel(c.sex)})`, 'gold'));
   const death = db.find('animal_deaths', d => d.animal_id === a.id);
   if (death) push(death.date, 'Morte', death.cause, 'dark');
-  else if (a.exit_date) push(a.exit_date, `Saída: ${a.status}`, '', 'dark');
+  else if (a.exit_date) push(a.exit_date, a.status === 'Descarte' ? 'Descarte — baixa do rebanho' : `Saída: ${a.status}`, [a.exit_reason, a.exit_status_before && `situação antes: ${a.exit_status_before}`].filter(Boolean).join(' · '), 'dark');
   return ev.sort((x, y) => x.date.localeCompare(y.date));
 }
 const tlItem = (e) => `<li class="t-${e.tone}"><div class="tl-date">${fmtDate(e.date)}</div><div class="tl-title">${esc(e.title)}</div>${e.sub ? `<div class="muted small">${esc(e.sub)}</div>` : ''}</li>`;

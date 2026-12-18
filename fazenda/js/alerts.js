@@ -62,12 +62,12 @@ export function computeAlerts() {
   }
 
   // Leite: sem produção registrada e queda de produção
-  const producing = db.where('animals', a => a.status === 'Em produção');
+  const producing = db.where('animals', a => a.status === 'Lactação');
   const since = addDays(t, -(c.no_milk_days - 1));
   const recent = new Set(db.where('milk_production', m => m.date >= addDays(t, -c.no_milk_days)).map(m => m.animal_id));
   for (const a of producing) {
     const any = db.find('milk_production', m => m.animal_id === a.id);
-    if (!recent.has(a.id)) push({ key: `milk_missing:${a.id}:${t}`, type: 'milk_missing', severity: 'info', title: `Sem produção registrada — ${animalLabel(a)}`, message: `Nenhuma ordenha lançada desde ${fmtDate(any ? db.where('milk_production', m => m.animal_id === a.id).map(m => m.date).sort().pop() : since)}. Verifique se o animal secou ou se falta lançamento.`, link: `#/leite/registrar` });
+    if (!recent.has(a.id)) push({ key: `milk_missing:${a.id}:${t}`, type: 'milk_missing', severity: 'info', title: `Sem produção registrada — ${animalLabel(a)}`, message: `Nenhuma ordenha lançada desde ${fmtDate(any ? db.where('milk_production', m => m.animal_id === a.id).map(m => m.date).sort().pop() : since)}. Se a vaca secou, mude a situação para Vaca seca; senão, falta lançamento.`, link: `#/leite/registrar` });
     else {
       const last7 = periodStat(a.id, { from: addDays(t, -6), to: t }), prev = periodStat(a.id, { from: addDays(t, -36), to: addDays(t, -7) });
       if (prev.days >= 7 && last7.days >= 3 && last7.avg < prev.avg * (1 - c.milk_drop_pct / 100))

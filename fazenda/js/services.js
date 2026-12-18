@@ -2,7 +2,7 @@
 // nenhuma tela grava diretamente em mais de uma tabela.
 import * as db from './db.js';
 import { registerSource } from './ui.js';
-import { INACTIVE_STATUS, gestationDays, list, payrollCfg } from './config.js';
+import { INACTIVE_STATUS, PREGNANT_STATUS, gestationDays, list, payrollCfg } from './config.js';
 import { today, addDays, diffDays, pad, num, round, sum, hoursBetween, monthKey, addMonthKey, fmtDate, fmtNum, fmtMoney, fmtMonth } from './util.js';
 import { shiftLabel } from './config.js';
 
@@ -11,6 +11,9 @@ export const animalCode = (a) => a ? pad(a.code) : '';
 export const animalLabel = (a) => a ? `${a.name || (a.tag ? 'Brinco ' + a.tag : 'Sem nome')} · #${animalCode(a)}` : '—';
 export const animalName = (a) => a ? (a.name || (a.tag ? 'Brinco ' + a.tag : `#${animalCode(a)}`)) : '—';
 export const isActive = (a) => a && !INACTIVE_STATUS.includes(a.status);
+// Novilha = fêmea que ainda não pariu (pela categoria ou, sem categoria de vaca, por não ter filhos cadastrados)
+export const isHeifer = (a) => !!a && a.sex === 'F' && (/novilha/i.test(a.category || '') || (!/vaca/i.test(a.category || '') && !db.find('animals', x => x.dam_id === a.id) && !db.find('animal_births', b => b.dam_id === a.id)));
+export const pregnantStatusFor = (a) => isHeifer(a) ? 'Novilha prenha' : 'Vaca prenha';
 export const sexLabel = (s) => s === 'F' ? 'Fêmea' : s === 'M' ? 'Macho' : '—';
 export const employeeName = (id) => db.get('employees', id)?.name || '—';
 export const machineName = (id) => { const m = db.get('machines', id); return m ? `${m.name}${m.identification ? ' (' + m.identification + ')' : ''}` : '—'; };
@@ -71,7 +74,9 @@ registerSource('batch', (f, vals) => db.all('feed_batches').filter(b => num(b.ba
 // ---------- Rebanho ----------
 export const pregnancyOpen = (animalId) => db.where('animal_reproduction', r => r.animal_id === animalId && r.pregnancy_status === 'Confirmada' && !r.actual_calving)
   .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
-export const isPregnant = (a) => a && isActive(a) && (a.status === 'Gestante' || !!pregnancyOpen(a.id));
+export const isPregnant = (a) => a && isActive(a) && (PREGNANT_STATUS.includes(a.status) || !!pregnancyOpen(a.id));
+// Para os totais: prenhe como vaca ou como novilha
+export const pregnancyKind = (a) => !isPregnant(a) ? null : a.status === 'Novilha prenha' || (a.status !== 'Vaca prenha' && isHeifer(a)) ? 'novilha' : 'vaca';
 export const children = (id) => db.where('animals', a => a.sire_id === id || a.dam_id === id).sort((a, b) => (a.birth_date || '').localeCompare(b.birth_date || ''));
 export const siblings = (a) => !a ? [] : db.where('animals', x => x.id !== a.id && ((a.dam_id && x.dam_id === a.dam_id) || (a.sire_id && x.sire_id === a.sire_id)));
 // Registros de demonstração removidos não contam para numeração (os reais nunca são reutilizados)
@@ -105,8 +110,13 @@ export function saveAnimal(v, id = null) {
   validateAnimal(v, id);
   if (v.sire_id) v.sire_name = null;
   if (v.dam_id) v.dam_name = null;
+  if (v.sex === 'M' && ['Lactação', 'Vaca seca', ...PREGNANT_STATUS].includes(v.status)) throw new Error(`A situação "${v.status}" é só para fêmeas.`);
   if (INACTIVE_STATUS.includes(v.status) && !v.exit_date) v.exit_date = today();
-  if (!INACTIVE_STATUS.includes(v.status)) v.exit_date = null;
+  if (!INACTIVE_STATUS.includes(v.status)) { v.exit_date = null; if ('exit_reason' in v) v.exit_reason = null; }
+  if (v.exit_date && v.birth_date && v.exit_date < v.birth_date) throw new Error('A data de saída é anterior ao nascimento.');
+  // mantém a categoria de vaca de acordo com a situação (lactação / seca)
+  if (v.status === 'Vaca seca' && v.category === 'Vaca em lactação') v.category = 'Vaca seca';
+  if (v.status === 'Lactação' && (v.category === 'Vaca seca' || v.category === 'Novilha')) v.category = 'Vaca em lactação';
   if (id) return db.update('animals', id, v);
   const code = db.nextCounter('animal', maxAnimalCode());
   const a = db.insert('animals', { ...v, code, current_weight: v.current_weight ?? v.birth_weight ?? null });
@@ -135,7 +145,7 @@ export function registerBirth(v) {
     reproduction_id: repro?.id || null, notes: v.notes, is_demo: v.is_demo,
   }, { description: `${db.getAuditUser()?.name || 'Sistema'} registrou o nascimento nº ${number}: ${animalLabel(animal)}${dam ? ', filho(a) de ' + animalName(dam) : ''}` });
   if (repro) db.update('animal_reproduction', repro.id, { actual_calving: v.birth_date, birth_id: birth.id, pregnancy_status: 'Confirmada' });
-  if (dam && ['Gestante', 'Seco', 'Ativo'].includes(dam.status)) db.update('animals', dam.id, { status: 'Em produção', category: dam.category === 'Novilha' || dam.category === 'Vaca seca' ? 'Vaca em lactação' : dam.category });
+  if (dam && ['Ativo', 'Vaca seca', ...PREGNANT_STATUS].includes(dam.status)) db.update('animals', dam.id, { status: 'Lactação', category: dam.category === 'Novilha' || dam.category === 'Vaca seca' ? 'Vaca em lactação' : dam.category });
   return { animal, birth };
 }
 
@@ -153,6 +163,21 @@ export function registerDeath(v) {
   return death;
 }
 
+// DESCARTE — animal vendido para dar baixa no rebanho. Sai das contagens, mas a ficha, o motivo e a
+// data continuam no histórico (linha do tempo e alterações registradas).
+export function registerDiscard(v) {
+  const a = db.get('animals', v.animal_id);
+  if (!a) throw new Error('Selecione o animal.');
+  if (!isActive(a)) throw new Error(`Este animal já está fora do rebanho (${a.status}).`);
+  if (!v.date) throw new Error('Informe a data do descarte.');
+  if (v.date > today()) throw new Error('A data não pode ser futura.');
+  if (a.birth_date && v.date < a.birth_date) throw new Error('A data do descarte é anterior ao nascimento.');
+  const reason = String(v.reason || '').trim();
+  if (!reason) throw new Error('Informe o motivo do descarte.');
+  return db.update('animals', a.id, { status: 'Descarte', exit_date: v.date, exit_reason: reason, exit_status_before: a.status },
+    { description: `${db.getAuditUser()?.name || 'Sistema'} deu baixa (descarte) em ${animalLabel(a)} em ${fmtDate(v.date)}: ${reason}` });
+}
+
 // FLUXO 2 — PRODUÇÃO DE LEITE (um registro por animal/data/ordenha)
 export function saveMilk(v, id = null) {
   const a = db.get('animals', v.animal_id);
@@ -165,7 +190,7 @@ export function saveMilk(v, id = null) {
   let row;
   if (existing) row = db.update('milk_production', existing.id, { ...v, liters: l });
   else row = db.insert('milk_production', { ...v, liters: l });
-  if (a.status === 'Ativo' || a.status === 'Seco') db.update('animals', a.id, { status: 'Em produção' });
+  if (a.status === 'Ativo' || a.status === 'Vaca seca') db.update('animals', a.id, { status: 'Lactação', ...(a.category === 'Vaca seca' ? { category: 'Vaca em lactação' } : {}) });
   return { row, updated: !!existing };
 }
 
@@ -178,8 +203,8 @@ export function saveRepro(v, id = null) {
   if (v.bull_id) v.bull_name = null;
   const row = id ? db.update('animal_reproduction', id, v) : db.insert('animal_reproduction', v);
   if (!v.actual_calving) {
-    if (v.pregnancy_status === 'Confirmada' && ['Ativo', 'Seco'].includes(a.status)) db.update('animals', a.id, { status: 'Gestante' });
-    if (v.pregnancy_status === 'Negativa' && a.status === 'Gestante') db.update('animals', a.id, { status: 'Ativo' });
+    if (v.pregnancy_status === 'Confirmada' && ['Ativo', 'Vaca seca'].includes(a.status)) db.update('animals', a.id, { status: pregnantStatusFor(a) });
+    if (v.pregnancy_status === 'Negativa' && PREGNANT_STATUS.includes(a.status)) db.update('animals', a.id, { status: a.status === 'Vaca prenha' ? 'Vaca seca' : 'Ativo' });
   }
   return row;
 }

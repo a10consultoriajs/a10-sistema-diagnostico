@@ -60,7 +60,7 @@ fazenda/
 │   ├── services.js         regras de negócio e fluxos automáticos
 │   ├── stats.js            indicadores (produção, rebanho, ração, máquinas)
 │   ├── alerts.js           central de alertas
-│   ├── reports.js          definição dos 37 relatórios
+│   ├── reports.js          definição dos 38 relatórios
 │   ├── forms.js            formulários inteligentes (compartilhados)
 │   ├── export.js           Excel / PDF
 │   ├── sync.js             sincronização com o servidor
@@ -124,11 +124,12 @@ erDiagram
 
 | Fluxo | Função | O que acontece |
 |---|---|---|
-| 1 — Nascimento | `registerBirth` | cria o animal com novo ID → registra nascimento nº N → peso ao nascer → vincula pai e mãe (sugere o pai pela última cobertura da mãe) → encerra a gestação da mãe (data real do parto) → mãe passa para "Em produção" → rebanho, painel, genealogia e linha do tempo se atualizam |
+| 1 — Nascimento | `registerBirth` | cria o animal com novo ID → registra nascimento nº N → peso ao nascer → vincula pai e mãe (sugere o pai pela última cobertura da mãe) → encerra a gestação da mãe (data real do parto) → mãe passa para "Lactação" → rebanho, painel, genealogia e linha do tempo se atualizam |
 | 2 — Produção | `saveMilk` | registra data/ordenha/usuário; se já existir lançamento do mesmo animal/data/ordenha, **substitui** (não duplica) e audita "de X L para Y L"; total diário = manhã + tarde |
 | 3 — Fabricação | `fabricateFeed` | gera lote sequencial → kg por ingrediente (sacos × peso do saco) → baixa cada ingrediente no estoque → cria o saldo de ração pronta → guarda composição, custo e operador; a próxima batida da mesma categoria já vem com a última receita |
 | 4 — Distribuição | `distributeFeed` | valida saldo do lote → calcula kg/animal → baixa o saldo do lote → consumo por categoria/local |
 | 5 — Mortalidade | `registerDeath` | registra causa e idade → situação "Morto" → sai dos ativos → histórico mantido |
+| 5b — Descarte | `registerDiscard` | animal vendido para dar baixa: data e motivo → situação "Descarte" → sai dos ativos, do painel e das contagens → ficha, linha do tempo e relatório "Descartes e saídas" mantêm o histórico |
 | 6 — Serviço de trator | `saveService` | horas = fim − início (ou horímetro final − inicial) → atualiza horímetro da máquina → combustível informado vira abastecimento vinculado |
 | Saúde | `saveHealth` | produto usado sai do estoque; "próxima aplicação" gera alerta |
 | Manutenção / combustível | `saveMaintenance`, `saveFuel` | atualizam horímetro; peça ou diesel do tanque saem do estoque |
@@ -150,7 +151,7 @@ Login ─► Dashboard (cards, gráficos, alertas — só desempenho; lançament
          ├─ Máquinas: Máquinas ─► Ficha · Serviços · Operadores · Horas · Combustível · Manutenção
          ├─ Estoque: Produtos ─► Ficha · Entradas · Saídas · Inventário · Estoque mínimo
          ├─ Funcionários: Cadastro ─► Ficha · Salários · Vales · Descontos · Pagamentos
-         ├─ Relatórios (37) ─► filtro · imprimir · PDF · Excel
+         ├─ Relatórios (38) ─► filtro · imprimir · PDF · Excel
          ├─ Alertas
          └─ Configurações: Fazenda · Listas · Regras · Usuários · Perfis · Auditoria · Backup · Dados
 ```
@@ -164,7 +165,8 @@ A pesquisa global (barra superior) encontra animal (nome, ID, brinco), funcioná
 - Produção só para fêmeas; datas futuras bloqueadas; 0–100 L por ordenha.
 - Distribuição não pode passar do saldo do lote. Fabricação/saída acima do saldo pede confirmação.
 - Lote com distribuição não pode ser cancelado; cancelar um lote devolve os ingredientes ao estoque.
-- Animal, funcionário, produto ou máquina **com histórico** não pode ser excluído: altera-se a situação (Vendido/Morto/Desligado/Inativo/Vendida).
+- Animal, funcionário, produto ou máquina **com histórico** não pode ser excluído: altera-se a situação (Descarte/Vendido/Morto/Desligado/Inativo/Vendida).
+- Situações do animal: Ativo, Lactação (vaca dando leite), Vaca seca (parou de dar leite), Vaca prenha, Novilha prenha, Descarte, Vendido, Morto, Transferido, Outro. Descarte, Vendido, Morto e Transferido ficam fora do rebanho ativo. Nomes antigos ("Em produção", "Seco", "Gestante") são convertidos ao ler os dados (`normalizeAnimal` em `js/config.js`), então aparelhos ou backups antigos continuam compatíveis.
 - Toda exclusão pede motivo, exige a permissão "Excluir registros" e fica na auditoria.
 - CPF validado pelos dígitos verificadores e sem duplicidade.
 - Previsão de parto = data da cobertura + dias de gestação da espécie (configurável).

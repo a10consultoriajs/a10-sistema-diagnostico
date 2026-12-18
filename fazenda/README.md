@@ -3,7 +3,7 @@
 Sistema web (PWA) da **Fazenda Mar de Rosas — Piçarra/PA** que substitui cadernos e planilhas:
 rebanho com ficha digital e genealogia, nascimentos, mortalidade, reprodução, pesagens, saúde,
 produção de leite (manhã/tarde), fabricação e distribuição de ração com rastreabilidade por lote,
-estoque, máquinas e serviços (horas automáticas), funcionários e salários, 37 relatórios
+estoque, máquinas e serviços (horas automáticas), funcionários e salários, 38 relatórios
 (imprimir / PDF / Excel), alertas, auditoria, backup e funcionamento offline.
 
 ## Como usar

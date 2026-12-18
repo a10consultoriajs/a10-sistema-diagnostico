@@ -43,7 +43,7 @@ export const FIELD_LABELS = {
   balance_kg: 'saldo (kg)', active: 'ativo', role_id: 'perfil', permissions: 'permissões', bull_id: 'touro', bull_name: 'touro',
   confirmation_date: 'data do diagnóstico', type: 'tipo', description: 'descrição', product_id: 'produto', employee_id: 'funcionário',
   operator_id: 'operador', responsible_id: 'responsável', responsible: 'responsável', machine_id: 'máquina', batch_id: 'lote',
-  exit_date: 'data de saída', entry_date: 'data de entrada', origin: 'origem', code: 'código', unit: 'unidade', supplier: 'fornecedor',
+  exit_date: 'data de saída', exit_reason: 'motivo da saída', exit_status_before: 'situação antes da saída', entry_date: 'data de entrada', origin: 'origem', code: 'código', unit: 'unidade', supplier: 'fornecedor',
   location: 'localização', max_qty: 'estoque máximo', overtime_value: 'horas extras (R$)', overtime_hours: 'horas extras', vales_value: 'vales',
   advances_value: 'adiantamentos', others: 'outros', month: 'mês', installments: 'parcelas', installment_value: 'valor da parcela',
   start_time: 'início', end_time: 'fim', hourmeter_start: 'horímetro inicial', hourmeter_end: 'horímetro final', fuel_liters: 'combustível (L)',
@@ -70,6 +70,11 @@ export const setAuditUser = (u) => { currentUser = u; };
 export const setLabeler = (fn) => { labeler = fn; };
 export const getAuditUser = () => currentUser;
 
+// Ajuste de linhas ao ler (ex.: nomes antigos de situação do animal). Não grava nada nem gera envio.
+const normalizers = {};
+export const setNormalizer = (table, fn) => { normalizers[table] = fn; };
+const norm = (t, r) => (normalizers[t] ? normalizers[t](r) : r);
+
 function reqP(req) { return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); }); }
 
 export async function open() {
@@ -88,7 +93,7 @@ export async function open() {
   const tx = idb.transaction(TABLES, 'readonly');
   await Promise.all(TABLES.map(async t => {
     const rows = await reqP(tx.objectStore(t).getAll());
-    mem[t] = new Map(rows.map(r => [r.id, r]));
+    mem[t] = new Map(rows.map(r => [r.id, norm(t, r)]));
   }));
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
@@ -200,6 +205,7 @@ export function remove(table, id, { reason = '', audit = true } = {}) {
 // Gravação vinda da sincronização (sem auditoria e sem nova entrada no outbox)
 export function putRaw(table, row, { sync = false } = {}) {
   if (!mem[table]) return;
+  row = norm(table, row);
   mem[table].set(row.id, row);
   persist(table, row, { sync });
 }
@@ -261,7 +267,7 @@ export async function importData(dump) {
     for (const t of TABLES) {
       const st = tx.objectStore(t); st.clear();
       mem[t] = new Map();
-      for (const r of dump.data[t] || []) { st.put(r); mem[t].set(r.id, r); tx.objectStore('_outbox').put({ k: t + ':' + r.id, table: t, id: r.id, ts: Date.now() }); }
+      for (let r of dump.data[t] || []) { r = norm(t, r); st.put(r); mem[t].set(r.id, r); tx.objectStore('_outbox').put({ k: t + ':' + r.id, table: t, id: r.id, ts: Date.now() }); }
     }
     tx.oncomplete = res; tx.onerror = () => rej(tx.error);
   });

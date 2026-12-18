@@ -34,9 +34,9 @@ function draw(el, st) {
   const cards = [];
   if (can('herd.view')) cards.push(
     statCard({ label: 'Total de animais', value: fmtNum(h.total, 0), sub: `${fmtNum(h.females, 0)} fêmeas · ${fmtNum(h.males, 0)} machos ativos`, icon: 'cow', href: '#/rebanho/animais' }),
-    statCard({ label: 'Animais ativos', value: fmtNum(h.active, 0), sub: `${fmtNum(h.total - h.active, 0)} fora do rebanho`, icon: 'check', href: '#/rebanho/animais' }),
-    statCard({ label: 'Em produção', value: fmtNum(h.producing, 0), sub: 'vacas em lactação', icon: 'milk', tone: 'blue', href: '#/leite/por-animal' }),
-    statCard({ label: 'Gestantes', value: fmtNum(h.pregnant, 0), sub: 'gestação confirmada', icon: 'heart', tone: 'rose', href: '#/rebanho/reproducao' }),
+    statCard({ label: 'Animais ativos', value: fmtNum(h.active, 0), sub: `${fmtNum(h.total - h.active, 0)} fora do rebanho${h.discarded ? ` (${fmtNum(h.discarded, 0)} descarte)` : ''}`, icon: 'check', href: '#/rebanho/animais' }),
+    statCard({ label: 'Lactação', value: fmtNum(h.producing, 0), sub: `vacas em lactação · ${fmtNum(h.dry, 0)} ${h.dry === 1 ? 'vaca seca' : 'vacas secas'}`, icon: 'milk', tone: 'blue', href: '#/rebanho/animais' }),
+    statCard({ label: 'Prenhas', value: fmtNum(h.pregnant, 0), sub: `${fmtNum(h.pregnantCows, 0)} ${h.pregnantCows === 1 ? 'vaca' : 'vacas'} · ${fmtNum(h.pregnantHeifers, 0)} ${h.pregnantHeifers === 1 ? 'novilha' : 'novilhas'}`, icon: 'heart', tone: 'rose', href: '#/rebanho/reproducao' }),
     statCard({ label: 'Nascimentos', value: fmtNum(births, 0), sub: 'no período', icon: 'star', tone: 'gold', href: '#/rebanho/nascimentos' }),
     statCard({ label: 'Mortalidade', value: fmtNum(deaths, 0), sub: h.active ? `${fmtNum(deaths / (h.active + deaths) * 100, 1)}% do rebanho` : 'no período', icon: 'trendDown', tone: 'rose', href: '#/rebanho/mortalidade' }));
   if (can('milk.view')) cards.push(

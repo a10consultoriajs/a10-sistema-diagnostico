@@ -82,7 +82,7 @@ export async function loadDemo() {
     ['aurora', 'Aurora', '472', 'Girolando', 780, 'imperador', null, 0],
   ];
   for (const [k, name, tag, breed, age, sire, dam, base] of cows) {
-    add(k, { name, tag, sex: 'F', breed, category: base ? 'Vaca em lactação' : (age < 1000 ? 'Novilha' : 'Vaca seca'), birth_date: d(age), sire_id: sire ? A[sire].id : null, dam_id: dam ? A[dam].id : null, origin: dam ? 'Nascido na fazenda' : 'Compra', entry_date: dam ? d(age) : d(age - 300), status: base ? 'Em produção' : (age < 1000 ? 'Ativo' : 'Seco'), current_weight: 380 + Math.round(R() * 140), birth_weight: 28 + Math.round(R() * 8) });
+    add(k, { name, tag, sex: 'F', breed, category: base ? 'Vaca em lactação' : (age < 1000 ? 'Novilha' : 'Vaca seca'), birth_date: d(age), sire_id: sire ? A[sire].id : null, dam_id: dam ? A[dam].id : null, origin: dam ? 'Nascido na fazenda' : 'Compra', entry_date: dam ? d(age) : d(age - 300), status: base ? 'Lactação' : (age < 1000 ? 'Ativo' : 'Vaca seca'), current_weight: 380 + Math.round(R() * 140), birth_weight: 28 + Math.round(R() * 8) });
     A[k]._base = base;
   }
   add('valente', { name: 'Valente', tag: '480', sex: 'M', breed: 'Girolando', category: 'Garrote', birth_date: d(420), sire_id: A.trovao.id, dam_id: A.canela.id, origin: 'Nascido na fazenda', entry_date: d(420), current_weight: 310, birth_weight: 33 });
