@@ -1,6 +1,7 @@
 // Peças comuns das telas: estado persistente, filtros, seletor de período e lista padrão.
 import { $, $$, icon, mountTable, pageHead } from '../ui.js';
-import { esc, PERIODS, ALL_PERIOD, periodRange, normalize, debounce, periodLabel } from '../util.js';
+import * as db from '../db.js';
+import { esc, PERIODS, periodRange, normalize, debounce, periodLabel } from '../util.js';
 import { exportTable } from '../export.js';
 
 const states = new Map();
@@ -9,9 +10,8 @@ export function pageState(key, defaults) {
   return states.get(key);
 }
 
-export function periodSelect(st, key = 'period', { all = false } = {}) {
-  const opts = all ? [ALL_PERIOD, ...PERIODS] : PERIODS;
-  return `<span class="period"><select class="input" data-period="${key}">${opts.map(([k, l]) => `<option value="${k}" ${st[key] === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+export function periodSelect(st, key = 'period') {
+  return `<span class="period"><select class="input" data-period="${key}">${PERIODS.map(([k, l]) => `<option value="${k}" ${st[key] === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <span data-custom="${key}" ${st[key] === 'custom' ? '' : 'hidden'} class="period"><input class="input" type="date" data-from value="${st.from || ''}"><span class="muted">até</span><input class="input" type="date" data-to value="${st.to || ''}"></span></span>`;
 }
 export function bindPeriod(root, st, onChange, key = 'period') {
@@ -25,7 +25,17 @@ export function bindPeriod(root, st, onChange, key = 'period') {
   $('[data-from]', custom).onchange = (e) => { st.from = e.target.value; onChange(); };
   $('[data-to]', custom).onchange = (e) => { st.to = e.target.value; onChange(); };
 }
-export const rangeOf = (st, key = 'period') => periodRange(st[key], { from: st.from, to: st.to });
+// Período "Histórico": começa na data do registro mais antigo da fazenda (nascimentos, leite, mortes, ração, máquinas...)
+const HISTORY_FIELDS = [['animal_births', 'birth_date'], ['animal_deaths', 'date'], ['animal_weights', 'date'], ['animal_health', 'date'],
+  ['animal_reproduction', 'date'], ['milk_production', 'date'], ['inventory_movements', 'date'], ['feed_batches', 'date'], ['feed_distribution', 'date'],
+  ['machine_services', 'date'], ['machine_maintenance', 'date'], ['fuel_records', 'date'], ['employee_advances', 'date'], ['employee_discounts', 'date'],
+  ['employee_payments', 'payment_date']];
+export function historyStart() {
+  let min = null;
+  for (const [t, f] of HISTORY_FIELDS) for (const r of db.all(t)) { const d = r[f] && String(r[f]).slice(0, 10); if (d && (!min || d < min)) min = d; }
+  return min;
+}
+export const rangeOf = (st, key = 'period') => periodRange(st[key], { from: st.from, to: st.to, historyFrom: st[key] === 'all' ? historyStart() : null });
 
 // Lista padrão com barra de filtros
 // cfg: { id, title, sub, actions (html), bindActions(root), filters:[{type:'search'|'select'|'period', key, label, options, placeholder}],
@@ -38,7 +48,7 @@ export function listPage(el, cfg) {
     <div class="filters">${filters.map(f => {
       if (f.type === 'search') return `<input class="input search-inline" type="search" data-q="${f.key}" placeholder="${esc(f.placeholder || 'Filtrar…')}" value="${esc(st[f.key] || '')}">`;
       if (f.type === 'select') { const o = typeof f.options === 'function' ? f.options() : f.options; return `<select class="input" data-s="${f.key}"><option value="">${esc(f.label)}: todos</option>${o.map(x => { const [v, l] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}" ${st[f.key] === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`; }
-      if (f.type === 'period') return periodSelect(st, f.key || 'period', { all: !!f.all });
+      if (f.type === 'period') return periodSelect(st, f.key || 'period');
       return '';
     }).join('')}</div>
     <div class="summary-host"></div><div class="table-host"></div>`;

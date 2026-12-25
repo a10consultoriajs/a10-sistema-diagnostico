@@ -55,7 +55,7 @@ export function births(el) {
     actions: btn('births.edit', 'new', 'Registrar nascimento', 'star'),
     bindActions: (root) => { const b = $('[data-act=new]', root); if (b) b.onclick = () => F.birthForm(); },
     defaultPeriod: 'all',
-    filters: [{ type: 'period', all: true }, { type: 'search', key: 'q', placeholder: 'Cria, pai, mãe…', text: (b) => `${animalText(b.animal_id)} ${animalText(b.sire_id, b.sire_name)} ${animalText(b.dam_id, b.dam_name)}` },
+    filters: [{ type: 'period' }, { type: 'search', key: 'q', placeholder: 'Cria, pai, mãe…', text: (b) => `${animalText(b.animal_id)} ${animalText(b.sire_id, b.sire_name)} ${animalText(b.dam_id, b.dam_name)}` },
       { type: 'select', key: 'sex', label: 'Sexo', options: [['F', 'Fêmeas'], ['M', 'Machos']], match: (b, v) => db.get('animals', b.animal_id)?.sex === v }],
     rows: (st) => db.where('animal_births', b => inRange(b.birth_date, rangeOf(st))),
     defaultSort: { key: 'number', dir: 'desc' },
