@@ -110,6 +110,7 @@ function shell() {
         <div class="search">${icon('search', 18)}<input id="gsearch" type="search" placeholder="Pesquisar animal, ID, brinco, funcionário, produto, máquina, lote…" autocomplete="off"><div class="search-results" id="gresults" hidden></div></div>
         <div class="top-right">
           <span id="net" class="net"></span>
+          <button class="icon-btn reload-btn" id="reload-btn" aria-label="Recarregar" title="Recarregar: envia e busca os lançamentos e abre a versão mais nova do sistema">${icon('refresh', 20)}</button>
           <a class="icon-btn" href="#/alertas" aria-label="Alertas" style="position:relative" ${auth.can('alerts.view') ? '' : 'hidden'}>${icon('bell', 20)}<span id="bell-count" class="nav-count" style="position:absolute;top:0;right:-2px" hidden></span></a>
           <button class="user-chip" id="user-chip"><span class="avatar">${esc((u.name || '?').split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase())}</span><span class="uname small"><b>${esc(u.name)}</b></span></button>
         </div>
@@ -121,6 +122,7 @@ function shell() {
   $('#menu-btn').onclick = () => toggleSide(true);
   $('#backdrop').onclick = () => toggleSide(false);
   $('#user-chip').onclick = userMenu;
+  $('#reload-btn').onclick = recarregar;
   bindSearch();
   updateNet();
 }
@@ -200,6 +202,48 @@ function bindSearch() {
   });
   box.addEventListener('click', (e) => { if (e.target.closest('.sr-item')) { box.hidden = true; input.value = ''; } });
   document.addEventListener('click', (e) => { if (!e.target.closest('.search')) box.hidden = true; });
+}
+
+// ---------- Botão de recarregar (no app da tela inicial do celular não há o botão do navegador) ----------
+const comPrazo = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('prazo'), ms))]);
+let recarregando = false;
+async function recarregar() {
+  if (recarregando) return;
+  if (document.querySelector('.modal-wrap, [data-hold].dirty')) { toast('Salve ou feche o formulário aberto antes de recarregar.', 'warn'); return; }
+  recarregando = true; let aviso = false;
+  const btn = $('#reload-btn'); if (btn) { btn.classList.add('girando'); btn.disabled = true; }
+  try {
+    await db.flush(); // tudo o que foi lançado fica gravado neste aparelho antes de recarregar
+    if (navigator.onLine && sync.enabled()) {
+      await comPrazo(sync.syncNow(true), 20000); // envia o que está guardado e baixa o que é novo
+      let falta = 0; try { falta = await db.outboxCount(); } catch { }
+      if (falta) aviso = true, toast(`${falta} lançamento${falta > 1 ? 's' : ''} ainda não ${falta > 1 ? 'foram enviados' : 'foi enviado'} ao servidor. ${falta > 1 ? 'Ficam' : 'Fica'} guardado${falta > 1 ? 's' : ''} neste aparelho e ${falta > 1 ? 'sobem' : 'sobe'} sozinho${falta > 1 ? 's' : ''} depois.`, 'warn', 4500);
+    } else if (!navigator.onLine) {
+      aviso = true; toast('Sem internet: o sistema recarrega com o que está neste aparelho. Os lançamentos ficam guardados e sobem quando a internet voltar.', 'warn', 4500);
+    }
+    if (navigator.onLine) await comPrazo(baixarVersaoNova(), 15000);
+  } catch (e) { console.warn('recarregar', e); }
+  await new Promise(r => setTimeout(r, aviso ? 2800 : 200)); // dá tempo de ler o aviso, se houver
+  swRecarregou = true;
+  location.reload();
+}
+// troca os arquivos guardados no aparelho pelos do servidor, para o recarregar abrir a versão mais nova
+async function baixarVersaoNova() {
+  if (!('serviceWorker' in navigator) || !window.caches) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (reg) {
+    try { await reg.update(); } catch { }
+    const novo = reg.installing || reg.waiting;
+    if (novo && novo.state !== 'activated') await new Promise(r => { novo.addEventListener('statechange', () => { if (novo.state === 'activated' || novo.state === 'redundant') r(); }); setTimeout(r, 10000); });
+  }
+  const nomes = (await caches.keys()).filter(k => k.startsWith('fmr-app'));
+  await Promise.all(nomes.map(async (nome) => {
+    const cache = await caches.open(nome);
+    const reqs = await cache.keys();
+    await Promise.all(reqs.map(async (req) => {
+      try { const res = await fetch(req.url, { cache: 'reload' }); if (res.ok) await cache.put(req, res); } catch { }
+    }));
+  }));
 }
 
 // ---------- Status de conexão ----------
@@ -509,13 +553,13 @@ export async function boot() {
   loginScreen('', invite?.u || '');
 }
 
+let swRecarregou = false;
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // quando uma versão nova do app é instalada, recarrega uma vez para usá-la (só se já havia versão anterior)
   const hadController = !!navigator.serviceWorker.controller;
-  let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloaded || document.querySelector('.modal-wrap, [data-hold].dirty')) return;
-    reloaded = true; location.reload();
+    if (!hadController || swRecarregou || recarregando || document.querySelector('.modal-wrap, [data-hold].dirty')) return;
+    swRecarregou = true; location.reload();
   });
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e)));
 }
