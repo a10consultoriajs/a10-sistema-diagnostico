@@ -17,7 +17,6 @@ const btn = (perm, id, label, ic = 'plus', cls = 'btn-primary') => can(perm) ? `
 
 export function animals(el) {
   const today_ = today();
-  const milkToday = groupBy(db.where('milk_production', m => m.date === today_), m => m.animal_id);
   listPage(el, {
     id: 'animals', title: 'Animais', sub: 'Cada animal tem uma identidade digital única. O ID nunca é reutilizado.',
     actions: btn('births.edit', 'birth', 'Nascimento', 'star', 'btn-ghost') + btn('herd.edit', 'new', 'Novo animal'),
@@ -42,7 +41,6 @@ export function animals(el) {
       { key: 'category', label: 'Categoria', hideSm: true },
       { key: 'status', label: 'Situação', render: (a) => statusBadge(a.status) + (!PREGNANT_STATUS.includes(a.status) && S.isPregnant(a) ? ' ' + badge('Prenha', 'rose') : '') },
       { key: 'current_weight', label: 'Peso', align: 'right', value: (a) => num(a.current_weight) || null, render: (a) => a.current_weight ? fmtKg(a.current_weight) : '—', hideSm: true },
-      { key: 'milk', label: 'Leite hoje', align: 'right', value: (a) => sum(milkToday.get(a.id) || [], m => m.liters) || null, render: (a) => milkToday.get(a.id) ? `${fmtNum(sum(milkToday.get(a.id), m => m.liters))} L` : '', hideSm: true },
     ],
     summary: (rows) => sumBox([['Animais listados', fmtNum(rows.length, 0)], ['Fêmeas', fmtNum(rows.filter(a => a.sex === 'F').length, 0)], ['Machos', fmtNum(rows.filter(a => a.sex === 'M').length, 0)], ['Lactação', fmtNum(rows.filter(a => a.status === 'Lactação').length, 0)], ['Vacas secas', fmtNum(rows.filter(a => a.status === 'Vaca seca').length, 0)], ['Prenhas', fmtNum(rows.filter(S.isPregnant).length, 0)]]),
     onRowClick: (a) => { location.hash = `#/animal/${a.id}`; },

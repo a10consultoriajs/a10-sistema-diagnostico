@@ -106,10 +106,10 @@ export const REPORTS = [
     } },
 
   // ---------------- PRODUÇÃO ----------------
-  { id: 'producao-animal', cat: 'producao', title: 'Produção por animal', defaultPeriod: '30d',
+  { id: 'producao-animal', cat: 'producao', title: 'Produção por animal (lançamentos antigos)', defaultPeriod: '30d',
     build: (f) => {
       const rows = St.milkByAnimal(f.range);
-      return { summary: [['Total (L)', fmtNum(sum(rows, r => r.total))], ['Animais', rows.length], ['Média por animal/dia (L)', fmtNum(St.milkAvgPerAnimal(f.range))]],
+      return { summary: [['Total (L)', fmtNum(sum(rows, r => r.total))], ['Animais', rows.length]],
         chart: { type: 'bar', labels: rows.slice(0, 20).map(r => S.animalName(r.animal)), data: rows.slice(0, 20).map(r => r.total), label: 'Litros' },
         columns: [col('animal', 'Animal'), col('status', 'Situação'), col('total', 'Total (L)', 'num'), col('days', 'Dias ordenhados', 'int'), col('avg', 'Média diária (L)', 'num2')],
         rows: rows.map(r => ({ animal: S.animalLabel(r.animal), status: r.animal?.status, total: r.total, days: r.days, avg: r.avg })), totals: { animal: 'Total', total: sum(rows, r => r.total) } };
@@ -120,17 +120,26 @@ export const REPORTS = [
       const G = GROUPS[g];
       const rows = St.milkIn(f.range);
       const gr = [...groupBy(rows, m => G.key(m.date))].sort((a, b) => a[0].localeCompare(b[0])).map(([k, ms]) => {
-        const days = new Set(ms.map(m => m.date)).size, pairs = new Set(ms.map(m => m.animal_id + m.date)).size, tot = sum(ms, m => m.liters);
-        return { k: G.fmt(k), manha: sum(ms.filter(m => m.shift === 'manha'), m => m.liters), tarde: sum(ms.filter(m => m.shift === 'tarde'), m => m.liters), total: tot, days, avgDay: days ? tot / days : 0, animals: new Set(ms.map(m => m.animal_id)).size, avgAnimal: pairs ? tot / pairs : 0 };
+        const days = new Set(ms.map(m => m.date)).size, tot = sum(ms, m => m.liters);
+        return { k: G.fmt(k), manha: sum(ms.filter(m => m.shift === 'manha'), m => m.liters), tarde: sum(ms.filter(m => m.shift === 'tarde'), m => m.liters), noite: sum(ms.filter(m => m.shift === 'noite'), m => m.liters), total: tot, days, avgDay: days ? tot / days : 0, avgAnimal: St.milkAvgFromRows(ms) };
       });
       const tot = sum(rows, m => m.liters);
-      return { summary: [['Total (L)', fmtNum(tot)], ['Média diária (L)', fmtNum(tot / (new Set(rows.map(m => m.date)).size || 1))], ['Média por animal/dia (L)', fmtNum(St.milkAvgPerAnimal(f.range))]],
+      return { summary: [['Total (L)', fmtNum(tot)], ['Média diária (L)', fmtNum(tot / (new Set(rows.map(m => m.date)).size || 1))], ['Média por vaca/dia (L)', fmtNum(St.milkAvgPerAnimal(f.range))]],
         chart: { type: 'bar', labels: gr.map(x => x.k), data: gr.map(x => x.total), label: 'Litros' },
-        columns: [col('k', G.label), col('manha', 'Manhã (L)', 'num'), col('tarde', 'Tarde (L)', 'num'), col('total', 'Total (L)', 'num'), col('days', 'Dias', 'int'), col('avgDay', 'Média/dia (L)', 'num'), col('animals', 'Animais', 'int'), col('avgAnimal', 'Média/animal/dia (L)', 'num2')],
-        rows: gr, totals: { k: 'Total', manha: sum(gr, x => x.manha), tarde: sum(gr, x => x.tarde), total: tot } };
+        columns: [col('k', G.label), col('manha', 'Manhã (L)', 'num'), col('tarde', 'Tarde (L)', 'num'), col('noite', 'Noite (L)', 'num'), col('total', 'Total (L)', 'num'), col('days', 'Dias', 'int'), col('avgDay', 'Média/dia (L)', 'num'), col('avgAnimal', 'Média/vaca/dia (L)', 'num2')],
+        rows: gr, totals: { k: 'Total', manha: sum(gr, x => x.manha), tarde: sum(gr, x => x.tarde), noite: sum(gr, x => x.noite), total: tot } };
     },
   })),
-  { id: 'producao-animal-detalhe', cat: 'producao', title: 'Histórico de um animal (manhã/tarde)', defaultPeriod: '30d',
+  { id: 'producao-coleta', cat: 'producao', title: 'Coleta × fazenda', defaultPeriod: '30d',
+    build: (f) => {
+      const rows = St.collectionCheck(f.range).filter(c => c.collected != null).sort((a, b) => a.date.localeCompare(b.date))
+        .map(c => ({ date: c.date, periodo: c.from === c.date ? fmtDate(c.date) : `${fmtDate(c.from)} a ${fmtDate(c.date)}`, farm: c.farm, collected: c.collected, diff: c.diff, pct: c.pct, by: c.row.responsible, notes: c.row.notes }));
+      const fa = sum(rows, r => r.farm), co = sum(rows, r => r.collected);
+      return { summary: [['Coletas', rows.length], ['Fazenda mediu (L)', fmtNum(fa)], ['Coleta informou (L)', fmtNum(co)], ['Diferença (L)', `${co - fa > 0 ? '+' : ''}${fmtNum(co - fa)}`]],
+        columns: [col('date', 'Coleta', 'date'), col('periodo', 'Leite da fazenda de'), col('farm', 'Fazenda (L)', 'num'), col('collected', 'Coleta (L)', 'num'), col('diff', 'Diferença (L)', 'num'), col('pct', 'Diferença (%)', 'num'), col('by', 'Informado por'), col('notes', 'Observação')],
+        rows, totals: { date: 'Total', farm: fa, collected: co, diff: co - fa } };
+    } },
+  { id: 'producao-animal-detalhe', cat: 'producao', title: 'Histórico de um animal (lançamentos antigos)', defaultPeriod: '30d',
     extra: [{ key: 'animal', label: 'Animal', options: () => db.all('animals').filter(a => a.sex === 'F').sort((a, b) => S.animalName(a).localeCompare(S.animalName(b))).map(a => [a.id, S.animalLabel(a)]) }],
     build: (f) => {
       if (!f.animal) return { message: 'Selecione o animal.', columns: [], rows: [] };

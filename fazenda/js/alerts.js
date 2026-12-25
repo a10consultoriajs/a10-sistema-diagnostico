@@ -4,7 +4,6 @@ import * as db from './db.js';
 import { alertsCfg } from './config.js';
 import { today, addDays, diffDays, fmtDate, fmtNum, num, monthKey, addMonthKey, sum } from './util.js';
 import { animalLabel, isActive, lowStock, machineName, employeeName } from './services.js';
-import { periodStat } from './stats.js';
 
 export const ALERT_TYPES = {
   stock: 'Estoque baixo', vaccine: 'Vacinação / procedimento', calving: 'Parto', repro: 'Reprodução', maintenance: 'Manutenção',
@@ -61,17 +60,18 @@ export function computeAlerts() {
     }
   }
 
-  // Leite: sem produção registrada e queda de produção
-  const producing = db.where('animals', a => a.status === 'Lactação');
-  const since = addDays(t, -(c.no_milk_days - 1));
-  const recent = new Set(db.where('milk_production', m => m.date >= addDays(t, -c.no_milk_days)).map(m => m.animal_id));
-  for (const a of producing) {
-    const any = db.find('milk_production', m => m.animal_id === a.id);
-    if (!recent.has(a.id)) push({ key: `milk_missing:${a.id}:${t}`, type: 'milk_missing', severity: 'info', title: `Sem produção registrada — ${animalLabel(a)}`, message: `Nenhuma ordenha lançada desde ${fmtDate(any ? db.where('milk_production', m => m.animal_id === a.id).map(m => m.date).sort().pop() : since)}. Se a vaca secou, mude a situação para Vaca seca; senão, falta lançamento.`, link: `#/leite/registrar` });
+  // Leite (medição da fazenda pelo total do período): sem lançamento recente e queda de produção
+  const producingN = db.count('animals', a => a.status === 'Lactação');
+  const farmMilk = db.where('milk_production', m => m.shift !== 'coleta');
+  if (producingN) {
+    const lastDay = farmMilk.map(m => m.date).sort().pop();
+    if (!lastDay || lastDay < addDays(t, -(c.no_milk_days - 1)))
+      push({ key: `milk_missing:fazenda:${t}`, type: 'milk_missing', severity: 'info', title: 'Sem produção de leite registrada', message: lastDay ? `O último leite lançado foi em ${fmtDate(lastDay)}. Há ${producingN} vacas em lactação.` : `Nenhum leite lançado ainda. Há ${producingN} vacas em lactação.`, link: '#/leite/registrar' });
     else {
-      const last7 = periodStat(a.id, { from: addDays(t, -6), to: t }), prev = periodStat(a.id, { from: addDays(t, -36), to: addDays(t, -7) });
+      const perDay = (from, to) => { const rows = farmMilk.filter(m => m.date >= from && m.date <= to); const days = new Set(rows.map(m => m.date)).size; return { days, avg: days ? sum(rows, m => m.liters) / days : 0 }; };
+      const last7 = perDay(addDays(t, -6), t), prev = perDay(addDays(t, -36), addDays(t, -7));
       if (prev.days >= 7 && last7.days >= 3 && last7.avg < prev.avg * (1 - c.milk_drop_pct / 100))
-        push({ key: `milk_drop:${a.id}:${monthKey(t)}-${Math.floor(new Date().getDate() / 7)}`, type: 'milk_drop', title: `Queda de produção — ${animalLabel(a)}`, message: `Média dos últimos 7 dias: ${fmtNum(last7.avg)} L/dia · média anterior: ${fmtNum(prev.avg)} L/dia (queda de ${fmtNum((1 - last7.avg / prev.avg) * 100, 0)}%).`, link: `#/animal/${a.id}?tab=producao` });
+        push({ key: `milk_drop:fazenda:${monthKey(t)}-${Math.floor(new Date().getDate() / 7)}`, type: 'milk_drop', title: 'Queda na produção de leite', message: `Média dos últimos 7 dias: ${fmtNum(last7.avg)} L/dia · média anterior: ${fmtNum(prev.avg)} L/dia (queda de ${fmtNum((1 - last7.avg / prev.avg) * 100, 0)}%).`, link: '#/leite/painel' });
     }
   }
 

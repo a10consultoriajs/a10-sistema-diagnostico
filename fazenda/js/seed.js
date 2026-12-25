@@ -115,19 +115,28 @@ export async function loadDemo() {
 
   // ---------- Produção de leite (últimos 90 dias) ----------
   const milkers = Object.values(A).filter(a => a._base);
+  // Medição da fazenda: total de cada ordenha (manhã, tarde, noite). Coleta a cada 2 dias, com pequena diferença.
+  let sinceCol = 0;
   for (let n = 89; n >= 0; n--) {
     const day = d(n);
+    const tot = { manha: 0, tarde: 0, noite: 0 };
     for (const a of milkers) {
       const born = db.find('animal_births', b => b.dam_id === a.id);
       if (born && born.birth_date > day) continue; // só produz após o parto registrado
       let base = a._base * (1 + 0.06 * Math.sin(n / 9));
       if (a.name === 'Morena' && n < 8) base *= 0.62; // queda de produção recente
-      for (const shift of ['manha', 'tarde']) {
-        if (n === 0 && shift === 'tarde' && new Date().getHours() < 15) continue;
-        if (a.name === 'Formosa' && n < 3) continue; // sem produção registrada
-        const l = round(Math.max(2, base * (shift === 'manha' ? 1.08 : 0.92) + (R() - 0.5) * 2.2), 1);
-        db.insert('milk_production', { date: day, animal_id: a.id, shift, liters: l, responsible: 'Maria das Graças Silva' }, { audit: false });
-      }
+      for (const [shift, f] of [['manha', 0.62], ['tarde', 0.46], ['noite', 0.32]]) tot[shift] += Math.max(1, base * f + (R() - 0.5) * 1.2);
+    }
+    const h = new Date().getHours();
+    for (const shift of ['manha', 'tarde', 'noite']) {
+      if (n === 0 && ((shift === 'tarde' && h < 15) || (shift === 'noite' && h < 20))) continue;
+      const l = round(tot[shift], 1);
+      sinceCol += l;
+      db.insert('milk_production', { date: day, animal_id: null, shift, liters: l, responsible: 'Maria das Graças Silva' }, { audit: false });
+    }
+    if (n % 2 === 0 && n > 0) {
+      db.insert('milk_production', { date: day, animal_id: null, shift: 'coleta', liters: round(sinceCol * (1 - (R() * 0.02 - 0.005)), 0), responsible: 'Laticínio (motorista)' }, { audit: false });
+      sinceCol = 0;
     }
   }
 
