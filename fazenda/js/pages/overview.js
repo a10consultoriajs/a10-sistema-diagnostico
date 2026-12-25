@@ -41,7 +41,7 @@ function draw(el, st) {
     out.push(block('Leite', 'milk', kv([
       ['Litros/dia (média)', `${fmtNum(total / days)} L`], ['Hoje', `${fmtNum(St.milkTotal({ from: t, to: t }))} L`],
       ['Litros no período', `${fmtNum(total)} L`, prev ? `${total >= prev ? '▲' : '▼'} ${fmtNum(Math.abs((total - prev) / prev * 100), 0)}% vs período anterior` : ''],
-      ['Litros no mês', `${fmtNum(month)} L`], ['Média por animal', `${fmtNum(St.milkAvgPerAnimal(r))} L/dia`], ['Animais ordenhados', fmtNum(St.milkAnimalsCount(r), 0)],
+      ['Litros no mês', `${fmtNum(month)} L`], ['Média por vaca', `${fmtNum(St.milkAvgPerAnimal(r))} L/dia`], ['Vacas em lactação', fmtNum(St.lactatingCount(), 0)],
     ]), '#/leite/painel'));
   }
   if (can('feed.view')) {

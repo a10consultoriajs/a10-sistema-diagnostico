@@ -30,7 +30,6 @@ export function render(el, { params, query }) {
           <div class="chip-list">${statusBadge(a.status)} ${preg && !PREGNANT_STATUS.includes(a.status) ? badge('Prenha', 'rose') : ''} ${badge(S.sexLabel(a.sex), a.sex === 'F' ? 'rose' : 'blue')} ${a.breed ? badge(a.breed, 'neutral') : ''} ${a.category ? badge(a.category, 'neutral') : ''}</div>
         </div>
         <div class="page-actions no-print">
-          ${can('milk.edit') && a.sex === 'F' && S.isActive(a) ? `<button class="btn btn-primary" data-a="milk">${icon('milk', 18)} Produção</button>` : ''}
           ${can('herd.edit') ? `<button class="btn btn-ghost" data-a="edit">${icon('edit', 18)} Editar</button>` : ''}
           ${can('herd.edit') && S.isActive(a) ? `<button class="btn btn-ghost" data-a="discard">${icon('trendDown', 18)} Descarte</button>` : ''}
           <button class="btn btn-ghost" onclick="window.print()">${icon('printer', 18)}</button>
@@ -92,7 +91,8 @@ function familyMini(a, ch) {
 
 function tabMilk(el, a, st, rerender) {
   el.innerHTML = `<div class="card">
-    <div class="card-head"><h3>${icon('milk', 18)} Histórico de produção</h3><div class="period">${periodSelect(st)} ${addBtn('milk.edit', 'Registrar', 'milk')}</div></div>
+    <div class="card-head"><h3>${icon('milk', 18)} Histórico de produção</h3><div class="period">${periodSelect(st)}</div></div>
+    <p class="muted small" style="margin:0 0 12px">O leite agora é lançado pelo total de cada ordenha da fazenda. Aqui ficam os lançamentos antigos, feitos por vaca.</p>
     <div id="m-sum"></div><div class="chart-box sm" style="margin-bottom:14px"><canvas id="a-milk"></canvas></div><div id="m-table"></div></div>`;
   bindPeriod(el, st, rerender);
   $('[data-add=milk]', el) && ($('[data-add=milk]', el).onclick = () => F.milkForm(null, { animal_id: a.id }));

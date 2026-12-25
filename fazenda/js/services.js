@@ -23,7 +23,7 @@ export const batchLabel = (b) => b ? `Lote ${b.lot_number} · ${b.feed_type || '
 db.setLabeler((table, r) => {
   switch (table) {
     case 'animals': return animalLabel(r);
-    case 'milk_production': return `${animalLabel(db.get('animals', r.animal_id))} — ${fmtDate(r.date)} ${shiftLabel(r.shift)} (${fmtNum(r.liters)} L)`;
+    case 'milk_production': return `${r.shift === 'coleta' ? 'Coleta' : r.animal_id ? animalLabel(db.get('animals', r.animal_id)) : 'Total da fazenda'} — ${fmtDate(r.date)}${r.shift === 'coleta' ? '' : ' ' + shiftLabel(r.shift)} (${fmtNum(r.liters)} L)`;
     case 'animal_births': return `Nº ${r.number} — ${animalLabel(db.get('animals', r.animal_id))}`;
     case 'animal_deaths': case 'animal_weights': case 'animal_health': case 'animal_reproduction':
       return `${animalLabel(db.get('animals', r.animal_id))} — ${fmtDate(r.date)}`;
@@ -192,6 +192,37 @@ export function saveMilk(v, id = null) {
   else row = db.insert('milk_production', { ...v, liters: l });
   if (a.status === 'Ativo' || a.status === 'Vaca seca') db.update('animals', a.id, { status: 'Lactação', ...(a.category === 'Vaca seca' ? { category: 'Vaca em lactação' } : {}) });
   return { row, updated: !!existing };
+}
+
+// Medição da fazenda: um registro por data/período (manhã, tarde, noite) com o total de litros, sem animal.
+// v = { date, manha, tarde, noite, responsible, notes }. Período vazio fica como está.
+export function saveMilkDay(v) {
+  if (!v.date) throw new Error('Informe a data.');
+  if (v.date > today()) throw new Error('A data não pode ser futura.');
+  const shifts = ['manha', 'tarde', 'noite'].filter(s => v[s] != null && v[s] !== '');
+  if (!shifts.length) throw new Error('Informe os litros de pelo menos um período.');
+  const out = [];
+  for (const s of shifts) {
+    const l = num(v[s]);
+    if (!(l >= 0) || l > 100000) throw new Error(`Quantidade de litros inválida (${shiftLabel(s)}).`);
+    const existing = db.find('milk_production', m => !m.animal_id && m.date === v.date && m.shift === s);
+    const data = { date: v.date, shift: s, animal_id: null, liters: l, responsible: v.responsible || null, notes: v.notes || null };
+    out.push(existing ? db.update('milk_production', existing.id, data) : db.insert('milk_production', data));
+  }
+  return out;
+}
+// Edição de um total de período (ou de uma coleta) já lançado
+export function saveMilkTotal(v, id = null) {
+  if (!v.date) throw new Error('Informe a data.');
+  if (v.date > today()) throw new Error('A data não pode ser futura.');
+  const l = num(v.liters);
+  if (!(l >= 0) || l > 100000) throw new Error('Quantidade de litros inválida.');
+  if (v.shift !== 'coleta') {
+    const dup = db.find('milk_production', m => !m.animal_id && m.date === v.date && m.shift === v.shift && m.id !== id);
+    if (dup) throw new Error(`Já existe o total da ${shiftLabel(v.shift).toLowerCase()} de ${fmtDate(v.date)} (${fmtNum(dup.liters)} L). Abra esse lançamento para corrigir.`);
+  }
+  const data = { date: v.date, shift: v.shift, animal_id: null, liters: l, responsible: v.responsible || null, notes: v.notes || null };
+  return id ? db.update('milk_production', id, data) : db.insert('milk_production', data);
 }
 
 // REPRODUÇÃO

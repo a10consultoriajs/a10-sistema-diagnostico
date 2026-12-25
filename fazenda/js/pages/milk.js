@@ -12,55 +12,94 @@ import { listPage, pageState, periodSelect, bindPeriod, rangeOf, sumBox } from '
 
 export function register(el) {
   const t = today();
-  const rows = db.where('milk_production', m => m.date === t);
-  const producing = db.count('animals', a => a.status === 'Lactação');
-  const by = groupBy(rows, m => m.shift);
-  el.innerHTML = `${pageHead('Registrar produção', 'Escolha a forma mais rápida para o seu dia. O total diário (manhã + tarde) é calculado automaticamente.')}
+  const day = St.milkDays({ from: t, to: t })[0] || { manha: 0, tarde: 0, noite: 0, total: 0 };
+  const yest = St.milkTotal({ from: addDays(t, -1), to: addDays(t, -1) });
+  const cows = St.lactatingCount();
+  const lastCol = db.where('milk_production', m => St.isCollection(m)).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const chk = lastCol ? St.collectionCheck({ from: lastCol.date, to: lastCol.date })[0] : null;
+  el.innerHTML = `${pageHead('Registrar produção', 'O leite é lançado pelo total de cada ordenha: manhã, tarde e noite. O total do dia é a soma dos três.')}
     <div class="qgrid" style="margin-bottom:18px">
-      ${can('milk.edit') ? `<button class="qtile" data-go="sheet"><span class="qi">${icon('list', 26)}</span><b>Ordenha do turno</b><span>Todas as vacas em lactação numa lista</span></button>
-      <button class="qtile" data-go="one"><span class="qi">${icon('droplet', 26)}</span><b>Um animal</b><span>Selecionar animal → litros → salvar</span></button>` : ''}
+      ${can('milk.edit') ? `<button class="qtile" data-go="day"><span class="qi">${icon('milk', 26)}</span><b>Medição da fazenda</b><span>Total de manhã, tarde e noite</span></button>
+      <button class="qtile" data-go="col"><span class="qi">${icon('truck', 26)}</span><b>Medição da coleta</b><span>Litros que a coleta informou</span></button>` : ''}
     </div>
-    <div class="stats">${statCard({ label: 'Hoje — manhã', value: `${fmtNum(sum(by.get('manha') || [], m => m.liters))} L`, sub: `${(by.get('manha') || []).length} de ${producing} vacas`, icon: 'milk', tone: 'blue' })}
-      ${statCard({ label: 'Hoje — tarde', value: `${fmtNum(sum(by.get('tarde') || [], m => m.liters))} L`, sub: `${(by.get('tarde') || []).length} de ${producing} vacas`, icon: 'milk', tone: 'blue' })}
-      ${statCard({ label: 'Total do dia', value: `${fmtNum(sum(rows, m => m.liters))} L`, sub: `ontem ${fmtNum(St.milkTotal({ from: addDays(t, -1), to: addDays(t, -1) }))} L`, icon: 'droplet', tone: 'green' })}</div>
-    <div class="card"><div class="card-head"><h3>Lançamentos de hoje</h3></div><div id="today-t"></div></div>`;
-  $('[data-go=sheet]', el) && ($('[data-go=sheet]', el).onclick = () => { location.hash = '#/rapido?modo=ordenha'; });
-  $('[data-go=one]', el) && ($('[data-go=one]', el).onclick = () => F.milkForm());
-  const daily = [...groupBy(rows, m => m.animal_id)].map(([id, rs]) => ({ id, manha: sum(rs.filter(r => r.shift === 'manha'), r => r.liters), tarde: sum(rs.filter(r => r.shift === 'tarde'), r => r.liters), rs }));
-  mountTable($('#today-t', el), {
-    id: 'milk-today', rows: daily, empty: 'Nenhum lançamento hoje.',
-    columns: [{ key: 'a', label: 'Animal', value: (r) => S.animalName(db.get('animals', r.id)), render: (r) => animalLink(r.id) },
-      { key: 'manha', label: 'Manhã', align: 'right', render: (r) => r.manha ? fmtNum(r.manha) : '—' }, { key: 'tarde', label: 'Tarde', align: 'right', render: (r) => r.tarde ? fmtNum(r.tarde) : '—' },
-      { key: 't', label: 'Total', align: 'right', value: (r) => r.manha + r.tarde, render: (r) => `<b>${fmtNum(r.manha + r.tarde)} L</b>` }],
-    onRowClick: (r) => { location.hash = `#/animal/${r.id}?tab=producao`; },
+    <div class="stats">
+      ${statCard({ label: 'Hoje — manhã', value: `${fmtNum(day.manha)} L`, icon: 'milk', tone: 'blue' })}
+      ${statCard({ label: 'Hoje — tarde', value: `${fmtNum(day.tarde)} L`, icon: 'milk', tone: 'blue' })}
+      ${statCard({ label: 'Hoje — noite', value: `${fmtNum(day.noite)} L`, icon: 'milk', tone: 'blue' })}
+      ${statCard({ label: 'Total do dia', value: `${fmtNum(day.total)} L`, sub: `ontem ${fmtNum(yest)} L${cows ? ` · ${fmtNum(day.total / cows)} L por vaca (${fmtNum(cows, 0)} em lactação)` : ''}`, icon: 'droplet', tone: 'green' })}
+      ${chk ? statCard({ label: `Última coleta — ${fmtDate(chk.date)}`, value: `${fmtNum(chk.collected)} L`, sub: `fazenda ${fmtNum(chk.farm)} L · ${diffText(chk.diff)}`, icon: 'truck', tone: Math.abs(chk.diff) < 0.005 ? 'green' : 'gold', href: '#/leite/coleta' }) : ''}
+    </div>
+    <div class="card"><div class="card-head"><h3>Últimos 7 dias</h3><span class="muted small">toque num dia para lançar ou corrigir</span></div><div id="week-t"></div></div>`;
+  $('[data-go=day]', el) && ($('[data-go=day]', el).onclick = () => F.milkDayForm());
+  $('[data-go=col]', el) && ($('[data-go=col]', el).onclick = () => F.collectionForm());
+  const have = new Map(St.milkDays({ from: addDays(t, -6), to: t }).map(d => [d.date, d]));
+  const cols = new Map(St.collectionCheck({ from: addDays(t, -6), to: t }).filter(c => c.collected != null).map(c => [c.date, c]));
+  const rows = [...Array(7)].map((_, i) => { const d = addDays(t, -i); return { date: d, ...(have.get(d) || { manha: 0, tarde: 0, noite: 0, total: 0 }), col: cols.get(d) }; });
+  const cell = (v) => v ? fmtNum(v) : '—';
+  mountTable($('#week-t', el), {
+    id: 'milk-week', rows, defaultSort: { key: 'date', dir: 'desc' },
+    columns: [{ key: 'date', label: 'Data', render: (r) => fmtDate(r.date) },
+      { key: 'manha', label: 'Manhã', align: 'right', render: (r) => cell(r.manha) }, { key: 'tarde', label: 'Tarde', align: 'right', render: (r) => cell(r.tarde) },
+      { key: 'noite', label: 'Noite', align: 'right', render: (r) => cell(r.noite) },
+      { key: 'total', label: 'Total', align: 'right', render: (r) => r.total ? `<b>${fmtNum(r.total)} L</b>` : '<span class="muted">—</span>' },
+      { key: 'col', label: 'Coleta', align: 'right', value: (r) => r.col?.collected, render: (r) => r.col ? `${fmtNum(r.col.collected)} L <span class="small ${diffCls(r.col.diff)}">${diffText(r.col.diff)}</span>` : '<span class="muted">—</span>', hideSm: true }],
+    onRowClick: can('milk.edit') ? (r) => F.milkDayForm({ date: r.date }) : null,
   });
 }
 
+const diffCls = (d) => d == null || Math.abs(d) < 0.005 ? '' : d < 0 ? 'delta-down' : 'delta-up';
+const diffText = (d) => d == null ? '' : Math.abs(d) < 0.005 ? 'bateu' : `${d > 0 ? '+' : ''}${fmtNum(d)} L`;
+
+// Coleta × fazenda: cada coleta comparada com o que a fazenda mediu desde a coleta anterior
+export function collection(el) {
+  listPage(el, {
+    id: 'milk-coleta', title: 'Coleta × fazenda', sub: 'Cada coleta é comparada com o leite que a fazenda mediu desde a coleta anterior até o dia da coleta.',
+    actions: can('milk.edit') ? `<button class="btn btn-primary" data-act="new">${icon('plus', 18)} Registrar coleta</button>` : '',
+    bindActions: (root) => { const b = $('[data-act=new]', root); if (b) b.onclick = () => F.collectionForm(); },
+    defaultPeriod: '30d', empty: 'Nenhuma coleta registrada no período.',
+    filters: [{ type: 'period' }],
+    rows: (st) => St.collectionCheck(rangeOf(st)).filter(c => c.collected != null),
+    defaultSort: { key: 'date', dir: 'desc' },
+    columns: [
+      { key: 'date', label: 'Coleta', text: (c) => fmtDate(c.date), render: (c) => fmtDate(c.date) },
+      { key: 'from', label: 'Leite da fazenda de', text: (c) => c.from === c.date ? fmtDate(c.date) : `${fmtDate(c.from)} a ${fmtDate(c.date)}`, render: (c) => c.from === c.date ? 'mesmo dia' : `${fmtDate(c.from)} a ${fmtDate(c.date)}`, hideSm: true },
+      { key: 'farm', label: 'Fazenda', align: 'right', value: (c) => c.farm, render: (c) => `${fmtNum(c.farm)} L` },
+      { key: 'collected', label: 'Coleta', align: 'right', value: (c) => c.collected, render: (c) => `<b>${fmtNum(c.collected)} L</b>` },
+      { key: 'diff', label: 'Diferença', align: 'right', value: (c) => c.diff, render: (c) => `<span class="${diffCls(c.diff)}">${diffText(c.diff)}${c.pct != null && Math.abs(c.diff) >= 0.005 ? ` (${c.pct > 0 ? '+' : ''}${fmtNum(c.pct, 1)}%)` : ''}</span>` },
+      { key: 'responsible', label: 'Informado por', value: (c) => c.row.responsible, hideSm: true },
+    ],
+    summary: (rows) => { const f = sum(rows, r => r.farm), c = sum(rows, r => r.collected); return sumBox([['Coletas', fmtNum(rows.length, 0)], ['Fazenda mediu', `${fmtNum(f)} L`], ['Coleta informou', `${fmtNum(c)} L`], ['Diferença', `<span class="${diffCls(c - f)}">${diffText(c - f)}${f && Math.abs(c - f) >= 0.005 ? ` (${fmtNum((c - f) / f * 100, 1)}%)` : ''}</span>`]]); },
+    onRowClick: can('milk.edit') ? (c) => F.collectionForm(c.row.id) : null,
+  });
+}
+
+const kindOf = (m) => St.isCollection(m) ? 'coleta' : m.animal_id ? 'vaca' : 'fazenda';
 export function history(el) {
   listPage(el, {
-    id: 'milk-hist', title: 'Histórico de produção', sub: 'Todos os lançamentos. Toque em uma linha para corrigir (a alteração fica registrada na auditoria).',
+    id: 'milk-hist', title: 'Histórico de produção', sub: 'Todos os lançamentos: medição da fazenda, coletas e lançamentos antigos por vaca. Toque em uma linha para corrigir (a alteração fica registrada na auditoria).',
     actions: can('milk.edit') ? `<button class="btn btn-primary" data-act="new">${icon('plus', 18)} Registrar</button>` : '',
-    bindActions: (root) => { const b = $('[data-act=new]', root); if (b) b.onclick = () => F.milkForm(); },
+    bindActions: (root) => { const b = $('[data-act=new]', root); if (b) b.onclick = () => F.milkDayForm(); },
     defaultPeriod: '7d',
-    filters: [{ type: 'period' }, { type: 'search', key: 'q', placeholder: 'Animal, brinco, responsável…', text: (m) => { const a = db.get('animals', m.animal_id); return `${a?.name} ${a?.tag} ${S.animalCode(a)} ${m.responsible}`; } },
-      { type: 'select', key: 'shift', label: 'Ordenha', options: [['manha', 'Manhã'], ['tarde', 'Tarde']], match: (m, v) => m.shift === v }],
+    filters: [{ type: 'period' }, { type: 'search', key: 'q', placeholder: 'Responsável, observação…', text: (m) => { const a = db.get('animals', m.animal_id); return `${a ? `${a.name} ${a.tag} ${S.animalCode(a)}` : ''} ${m.responsible || ''} ${m.notes || ''}`; } },
+      { type: 'select', key: 'kind', label: 'Medição', options: [['fazenda', 'Fazenda'], ['coleta', 'Coleta'], ['vaca', 'Antigos, por vaca']], match: (m, v) => kindOf(m) === v },
+      { type: 'select', key: 'shift', label: 'Ordenha', options: [['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']], match: (m, v) => m.shift === v }],
     rows: (st) => db.where('milk_production', m => inRange(m.date, rangeOf(st))),
     defaultSort: { key: 'date', dir: 'desc' },
     columns: [
       { key: 'date', label: 'Data', text: (m) => fmtDate(m.date), render: (m) => fmtDate(m.date) },
-      { key: 'animal', label: 'Animal', value: (m) => S.animalName(db.get('animals', m.animal_id)), text: (m) => S.animalLabel(db.get('animals', m.animal_id)), render: (m) => animalLink(m.animal_id) },
-      { key: 'shift', label: 'Ordenha', text: (m) => shiftLabel(m.shift), render: (m) => badge(shiftLabel(m.shift), m.shift === 'manha' ? 'gold' : 'blue') },
+      { key: 'shift', label: 'Medição', text: (m) => shiftLabel(m.shift), render: (m) => badge(shiftLabel(m.shift), m.shift === 'coleta' ? 'green' : m.shift === 'manha' ? 'gold' : m.shift === 'noite' ? 'neutral' : 'blue') },
+      { key: 'animal', label: 'Origem', value: (m) => m.animal_id ? S.animalName(db.get('animals', m.animal_id)) : '', text: (m) => m.animal_id ? S.animalLabel(db.get('animals', m.animal_id)) : St.isCollection(m) ? 'Coleta' : 'Total da fazenda', render: (m) => m.animal_id ? animalLink(m.animal_id) : St.isCollection(m) ? 'Coleta' : 'Total da fazenda' },
       { key: 'liters', label: 'Litros', align: 'right', value: (m) => num(m.liters), render: (m) => `<b>${fmtNum(m.liters)}</b>` },
       { key: 'responsible', label: 'Responsável', hideSm: true }, { key: 'notes', label: 'Observação', hideSm: true },
     ],
-    summary: (rows) => { const days = new Set(rows.map(r => r.date)).size; const tot = sum(rows, r => r.liters); return sumBox([['Total', `${fmtNum(tot)} L`], ['Dias', fmtNum(days, 0)], ['Média por dia', `${fmtNum(days ? tot / days : 0)} L`], ['Lançamentos', fmtNum(rows.length, 0)]]); },
-    onRowClick: can('milk.edit') ? (m) => F.milkForm(m.id) : (m) => { location.hash = `#/animal/${m.animal_id}?tab=producao`; },
+    summary: (rows) => { const farm = rows.filter(r => !St.isCollection(r)), col = rows.filter(St.isCollection); const days = new Set(farm.map(r => r.date)).size; const tot = sum(farm, r => r.liters); return sumBox([['Fazenda mediu', `${fmtNum(tot)} L`], ['Dias', fmtNum(days, 0)], ['Média por dia', `${fmtNum(days ? tot / days : 0)} L`], ['Coleta informou', `${fmtNum(sum(col, r => r.liters))} L`]]); },
+    onRowClick: can('milk.edit') ? (m) => F.milkForm(m.id) : (m) => { if (m.animal_id) location.hash = `#/animal/${m.animal_id}?tab=producao`; },
   });
 }
 
 export function byAnimal(el) {
   listPage(el, {
-    id: 'milk-animal', title: 'Produção por animal', sub: 'Total, dias ordenhados e média diária de cada vaca no período.',
+    id: 'milk-animal', title: 'Produção por animal', sub: 'Lançamentos antigos, de quando o leite era registrado por vaca. Hoje o leite é lançado pelo total de cada ordenha.',
     defaultPeriod: '30d',
     filters: [{ type: 'period' }, { type: 'search', key: 'q', text: (r) => `${r.animal?.name} ${r.animal?.tag} ${S.animalCode(r.animal)}` }],
     rows: (st) => {
@@ -113,7 +152,7 @@ export function panel(el) {
     const a = St.milkByDay(r), b = St.milkByDay(c);
     const ta = sum(a, x => x.liters), tb = sum(b, x => x.liters);
     const pct = tb ? (ta - tb) / tb * 100 : null;
-    $('#cmp-sum', el).innerHTML = sumBox([[`Atual (${periodLabel(r)})`, `${fmtNum(ta)} L`], [`Comparação (${periodLabel(c)})`, `${fmtNum(tb)} L`], ['Diferença', `${ta - tb >= 0 ? '+' : ''}${fmtNum(ta - tb)} L ${pct == null ? '' : `<span class="${pct >= 0 ? 'delta-up' : 'delta-down'}">(${pct >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(pct), 1)}%)</span>`}`], ['Média/dia atual', `${fmtNum(ta / (len + 1))} L`], ['Média/animal', `${fmtNum(St.milkAvgPerAnimal(r))} L`]]);
+    $('#cmp-sum', el).innerHTML = sumBox([[`Atual (${periodLabel(r)})`, `${fmtNum(ta)} L`], [`Comparação (${periodLabel(c)})`, `${fmtNum(tb)} L`], ['Diferença', `${ta - tb >= 0 ? '+' : ''}${fmtNum(ta - tb)} L ${pct == null ? '' : `<span class="${pct >= 0 ? 'delta-up' : 'delta-down'}">(${pct >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(pct), 1)}%)</span>`}`], ['Média/dia atual', `${fmtNum(ta / (len + 1))} L`], ['Média por vaca/dia', `${fmtNum(St.milkAvgPerAnimal(r))} L`]]);
     chart($('#c-cmp', el), { type: 'line', data: { labels: a.map((x, i) => `Dia ${i + 1}`), datasets: [
       { label: 'Período atual', data: a.map(x => x.liters), borderColor: COLORS.blue, backgroundColor: 'rgba(62,111,166,.1)', fill: true, tension: .25, pointRadius: 1.5 },
       { label: 'Comparação', data: b.map(x => x.liters), borderColor: COLORS.gray, borderDash: [5, 4], tension: .25, pointRadius: 0 }] },

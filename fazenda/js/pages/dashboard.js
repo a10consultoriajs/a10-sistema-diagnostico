@@ -41,7 +41,7 @@ function draw(el, st) {
     statCard({ label: 'Mortalidade', value: fmtNum(deaths, 0), sub: h.active ? `${fmtNum(deaths / (h.active + deaths) * 100, 1)}% do rebanho` : 'no período', icon: 'trendDown', tone: 'rose', href: '#/rebanho/mortalidade' }));
   if (can('milk.view')) cards.push(
     statCard({ label: 'Leite hoje', value: `${fmtNum(milkToday)} L`, sub: `ontem ${fmtNum(milkYest)} L`, icon: 'droplet', tone: 'blue', href: '#/leite/painel' }),
-    statCard({ label: 'Média por animal', value: `${fmtNum(avg)} L/dia`, sub: `${fmtNum(milkP)} L no período · ${delta(milkP, milkPrev)}`, icon: 'milk', tone: 'blue', href: '#/leite/por-animal' }));
+    statCard({ label: 'Média por vaca', value: `${fmtNum(avg)} L/dia`, sub: `${fmtNum(milkP)} L no período · ${delta(milkP, milkPrev)}`, icon: 'milk', tone: 'blue', href: '#/leite/painel' }));
   if (can('feed.view')) cards.push(
     statCard({ label: 'Ração produzida', value: `${fmtNum(fProd, 0)} kg`, sub: `${St.batchesIn(r).length} lotes no período`, icon: 'factory', tone: 'gold', href: '#/racao/lotes' }),
     statCard({ label: 'Ração distribuída', value: `${fmtNum(fDist, 0)} kg`, sub: `${fmtNum(St.feedPerAnimal(r), 2)} kg/animal · saldo ${fmtNum(St.feedBalance(), 0)} kg`, icon: 'truck', tone: 'gold', href: '#/racao/distribuicao' }));
@@ -56,7 +56,7 @@ function draw(el, st) {
     ${alerts.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>${icon('bell', 18)} Alertas</h3><a href="#/alertas" class="small">Ver todos</a></div>${alerts.map(a => `<a class="alert-item alert-${a.severity}" href="${a.link || '#/alertas'}" style="color:inherit;text-decoration:none"><div class="a-ico">${icon('alert', 18)}</div><div><div class="a-title">${esc(a.title)}</div><div class="muted small">${esc(a.message)}</div></div></a>`).join('')}</div>` : ''}
     <div class="grid g2">
       ${can('milk.view') ? `<div class="card"><div class="card-head"><h3>${icon('milk', 18)} Produção de leite ${long ? 'por mês' : 'por dia'}</h3><span class="muted small">${fmtNum(milkP)} L</span></div><div class="chart-box"><canvas id="c-milk"></canvas></div></div>
-      <div class="card"><div class="card-head"><h3>${icon('droplet', 18)} Produção média por animal</h3><span class="muted small">litros/animal/dia</span></div><div class="chart-box"><canvas id="c-avg"></canvas></div></div>` : ''}
+      <div class="card"><div class="card-head"><h3>${icon('droplet', 18)} Produção média por vaca</h3><span class="muted small">litros/vaca/dia</span></div><div class="chart-box"><canvas id="c-avg"></canvas></div></div>` : ''}
       ${can('herd.view') ? `<div class="card"><div class="card-head"><h3>${icon('cow', 18)} Evolução do rebanho</h3><span class="muted small">últimos 12 meses</span></div><div class="chart-box"><canvas id="c-herd"></canvas></div></div>
       <div class="card"><div class="card-head"><h3>${icon('star', 18)} Nascimentos × mortalidade</h3><span class="muted small">por mês</span></div><div class="chart-box"><canvas id="c-bd"></canvas></div></div>` : ''}
       ${can('feed.view') ? `<div class="card"><div class="card-head"><h3>${icon('wheat', 18)} Ração: produção × consumo</h3><span class="muted small">kg</span></div><div class="chart-box"><canvas id="c-feed"></canvas></div></div>` : ''}
@@ -69,7 +69,7 @@ function draw(el, st) {
     const days = long ? null : St.milkByDay(r).map(x => x.date);
     const avgData = long ? monthsOf(r).map(mk => ({ l: fmtMonthShort(mk), v: St.milkAvgPerAnimal({ from: `${mk}-01`, to: `${mk}-31` }) }))
       : days.map(d => ({ l: fmtDate(d).slice(0, 5), v: St.milkAvgPerAnimal({ from: d, to: d }) }));
-    chart($('#c-avg', el), { type: 'line', data: { labels: avgData.map(x => x.l), datasets: [{ label: 'L/animal', data: avgData.map(x => x.v || null), borderColor: COLORS.green, backgroundColor: 'rgba(46,107,63,.12)', fill: true, tension: .3, pointRadius: 2 }] } });
+    chart($('#c-avg', el), { type: 'line', data: { labels: avgData.map(x => x.l), datasets: [{ label: 'L/vaca', data: avgData.map(x => x.v || null), borderColor: COLORS.green, backgroundColor: 'rgba(46,107,63,.12)', fill: true, tension: .3, pointRadius: 2 }] } });
   }
   if (can('herd.view')) {
     const ev = St.herdEvolution(12);

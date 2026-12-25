@@ -18,8 +18,10 @@ export function normalizeAnimal(a) {
 db.setNormalizer('animals', normalizeAnimal);
 export const MACHINE_STATUS = ['Disponível', 'Em uso', 'Manutenção', 'Parada', 'Vendida'];
 export const EMPLOYEE_STATUS = ['Ativo', 'Afastado', 'Férias', 'Desligado'];
-export const SHIFTS = [['manha', 'Manhã'], ['tarde', 'Tarde']];
-export const shiftLabel = (s) => (SHIFTS.find(x => x[0] === s) || [s, s])[1];
+export const SHIFTS = [['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']];
+// Medição da coleta: litros informados pelo pessoal da coleta (fica na mesma tabela, com shift = 'coleta' e sem animal)
+export const COLLECTION = 'coleta';
+export const shiftLabel = (s) => s === COLLECTION ? 'Coleta' : (SHIFTS.find(x => x[0] === s) || [s, s])[1];
 
 export const DEFAULT_SETTINGS = {
   farm: { name: 'Fazenda Mar de Rosas', city: 'Piçarra – PA', address: 'Zona Rural, Piçarra – PA', phone: '', owner: '', document: '', since: '2003', logo: '' },

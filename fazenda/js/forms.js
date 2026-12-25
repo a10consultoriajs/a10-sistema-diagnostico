@@ -234,30 +234,98 @@ export function healthForm(id = null, preset = {}) {
 }
 
 // ======================= LEITE =======================
-export const defaultShift = () => new Date().getHours() < 12 ? 'manha' : 'tarde';
+// Medição da fazenda: total de cada período (manhã, tarde, noite), sem litros por vaca.
+// Medição da coleta: litros que o pessoal da coleta informa, para comparar com a fazenda.
+export const defaultShift = () => { const h = new Date().getHours(); return h < 12 ? 'manha' : h < 18 ? 'tarde' : 'noite'; };
+const farmTotal = (date, shift) => db.find('milk_production', x => !x.animal_id && x.shift === shift && x.date === date);
+const PERIODS3 = [['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']];
+
 export function milkForm(id = null, preset = {}) {
   const m = id ? db.get('milk_production', id) : null;
+  if (m && m.animal_id) return milkAnimalForm(id);
+  if (m && m.shift === 'coleta') return collectionForm(id);
+  if (m) return milkTotalForm(id);
+  return milkDayForm(preset);
+}
+
+// Lançamento do dia: os três períodos numa tela só. Ao trocar a data, mostra o que já foi lançado.
+export function milkDayForm(preset = {}) {
+  const date = preset.date || today();
+  const fill = (d) => Object.fromEntries(PERIODS3.map(([k]) => [k, farmTotal(d, k)?.liters ?? '']));
   openForm({
-    title: m ? 'Editar produção' : 'Registrar produção de leite',
-    values: m || { date: today(), shift: defaultShift(), responsible: me(), ...preset },
+    title: 'Medição da fazenda — leite do dia',
+    values: { date, responsible: me(), ...fill(date), ...preset },
     fields: [
-      dateF(),
-      { name: 'shift', label: 'Ordenha', type: 'choice', options: [['manha', 'Manhã'], ['tarde', 'Tarde']], required: true },
-      { name: 'animal_id', label: 'Animal', type: 'ref', source: 'animal', filter: 'producing', required: true, full: true, placeholder: 'Nome, brinco ou ID…' },
-      { name: 'liters', label: 'Quantidade', type: 'number', suffix: 'litros', required: true, min: 0, big: true, full: true },
-      { name: '_day', label: 'Produção do dia', type: 'computed', full: true, compute: (v) => {
-        if (!v.animal_id) return '—';
-        const rows = db.where('milk_production', x => x.animal_id === v.animal_id && x.date === v.date);
-        const val = (s) => s === v.shift ? num(v.liters) : num(rows.find(x => x.shift === s)?.liters);
-        const exist = rows.find(x => x.shift === v.shift && x.id !== id);
-        return `Manhã ${fmtNum(val('manha'))} L + Tarde ${fmtNum(val('tarde'))} L = <b>&nbsp;${fmtNum(val('manha') + val('tarde'))} L</b>${exist ? `<span class="muted small">&nbsp;· já havia ${fmtNum(exist.liters)} L nesta ordenha (será substituído)</span>` : ''}`;
+      { ...dateF(), full: true },
+      { type: 'html', full: true, name: '_hint', html: () => '<p class="muted small" style="margin:0">Digite o total de litros de cada ordenha. Pode lançar só o período que já terminou e completar depois.</p>' },
+      ...PERIODS3.map(([k, label]) => ({ name: k, label, type: 'number', suffix: 'litros', min: 0, big: true })),
+      { name: '_total', label: 'Total do dia', type: 'computed', full: true, compute: (v) => {
+        const vals = PERIODS3.map(([k]) => num(v[k]));
+        const had = PERIODS3.filter(([k]) => farmTotal(v.date, k)).map(([, l]) => l.toLowerCase());
+        return `<b>${fmtNum(sum(vals, x => x))} L</b>${had.length ? `<span class="muted small">&nbsp;· já lançado: ${had.join(', ')} (será atualizado)</span>` : ''}`;
       } },
       person(), notes,
     ],
+    onChange: (v, api, name) => { if (name === 'date') { const f = fill(v.date); for (const [k] of PERIODS3) api.set(k, f[k]); } },
+    onSubmit: (v) => { const r = S.saveMilkDay(v); toast(`Leite do dia salvo (${r.length} ${r.length === 1 ? 'período' : 'períodos'}).`); },
+  });
+}
+
+// Corrigir um total de período já lançado
+export function milkTotalForm(id) {
+  const m = db.get('milk_production', id);
+  openForm({
+    title: 'Corrigir total do período',
+    values: m,
+    fields: [dateF(), { name: 'shift', label: 'Ordenha', type: 'choice', options: PERIODS3, required: true },
+      { name: 'liters', label: 'Total do período', type: 'number', suffix: 'litros', required: true, min: 0, big: true, full: true }, person(), notes],
     danger: danger('milk_production', id),
-    againLabel: m ? null : 'Salvar e próximo animal', enterAgain: true,
-    onSubmit: (v) => { const r = S.saveMilk(v, id); toast(r.updated ? 'Produção atualizada.' : 'Produção registrada.'); },
-    onAgain: (v) => milkForm(null, { date: v.date, shift: v.shift, responsible: v.responsible }),
+    onSubmit: (v) => { S.saveMilkTotal(v, id); toast('Total atualizado.'); },
+  });
+}
+
+// Medição da coleta
+export function collectionForm(id = null, preset = {}) {
+  const m = id ? db.get('milk_production', id) : null;
+  openForm({
+    title: m ? 'Corrigir coleta' : 'Medição da coleta',
+    values: m || { date: today(), ...preset },
+    fields: [
+      { ...dateF('Data da coleta'), full: true },
+      { name: 'liters', label: 'Litros informados pela coleta', type: 'number', suffix: 'litros', required: true, min: 0, big: true, full: true },
+      { name: '_cmp', label: 'Comparação com a fazenda', type: 'computed', full: true, compute: (v) => {
+        if (!v.date) return '—';
+        const prev = db.where('milk_production', x => x.shift === 'coleta' && x.date < v.date && x.id !== id).map(x => x.date).sort().pop();
+        const from = prev ? addDays(prev, 1) : v.date;
+        const farm = milkTotal({ from, to: v.date });
+        const others = sum(db.where('milk_production', x => x.shift === 'coleta' && x.date === v.date && x.id !== id), x => x.liters);
+        const col = num(v.liters) + others, d = col - farm;
+        const per = from === v.date ? `em ${fmtDate(v.date)}` : `de ${fmtDate(from)} a ${fmtDate(v.date)}`;
+        return `Fazenda mediu <b>&nbsp;${fmtNum(farm)} L&nbsp;</b> ${per}${v.liters !== '' && v.liters != null ? ` · diferença <b class="${Math.abs(d) < 0.005 ? '' : d < 0 ? 'delta-down' : 'delta-up'}">&nbsp;${d > 0 ? '+' : ''}${fmtNum(d)} L</b>` : ''}`;
+      } },
+      { name: 'responsible', label: 'Quem informou (motorista / empresa)', type: 'text' },
+      { ...notes, label: 'Observação (nº do ticket, temperatura…)' },
+    ],
+    danger: danger('milk_production', id),
+    onSubmit: (v) => { S.saveMilkTotal({ ...v, shift: 'coleta' }, id); toast(m ? 'Coleta atualizada.' : 'Coleta registrada.'); },
+  });
+}
+
+// Registros antigos, feitos por vaca: continuam podendo ser corrigidos ou excluídos
+export function milkAnimalForm(id) {
+  const m = db.get('milk_production', id);
+  openForm({
+    title: 'Corrigir lançamento antigo (por vaca)',
+    values: m,
+    fields: [
+      dateF(),
+      { name: 'shift', label: 'Ordenha', type: 'choice', options: [['manha', 'Manhã'], ['tarde', 'Tarde']], required: true },
+      { name: 'animal_id', label: 'Animal', type: 'ref', source: 'animal', required: true, full: true, placeholder: 'Nome, brinco ou ID…' },
+      { name: 'liters', label: 'Quantidade', type: 'number', suffix: 'litros', required: true, min: 0, big: true, full: true },
+      person(), notes,
+    ],
+    danger: danger('milk_production', id),
+    onSubmit: (v) => { S.saveMilk(v, id); toast('Produção atualizada.'); },
   });
 }
 
