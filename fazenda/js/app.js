@@ -9,6 +9,7 @@ import { computeAlerts, openAlerts } from './alerts.js';
 import * as sync from './sync.js';
 import { readInvite } from './invite.js';
 import { server } from './server.js';
+import * as natal from './natal.js';
 
 import * as dashboard from './pages/dashboard.js';
 import * as overview from './pages/overview.js';
@@ -98,13 +99,13 @@ function shell() {
   const u = auth.currentUser(); const f = farm();
   root.innerHTML = `<div class="app">
     <aside class="sidebar" id="sidebar">
-      <div class="side-brand"><a href="${homeRoute()}"><img src="${esc(f.logo || 'assets/logo.png')}" alt="${esc(f.name)}"></a></div>
+      <div class="side-brand"><a href="${homeRoute()}"><img src="${esc(f.logo || 'assets/logo.png')}" alt="${esc(f.name)}"></a>${natal.natalAtivo() ? natal.luzes(12) : ''}</div>
       <nav class="side-nav" id="side-nav"></nav>
       <div class="side-foot">${esc(f.name)} · ${esc(f.city)}<br>Perfil: ${esc(auth.currentRole()?.name || '')}</div>
     </aside>
     <div class="backdrop" id="backdrop"></div>
     <div class="main">
-      <header class="topbar">
+      <header class="topbar">${natal.natalAtivo() ? natal.luzes(32) : ''}
         <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">${icon('menu', 22)}</button>
         <div class="search">${icon('search', 18)}<input id="gsearch" type="search" placeholder="Pesquisar animal, ID, brinco, funcionário, produto, máquina, lote…" autocomplete="off"><div class="search-results" id="gresults" hidden></div></div>
         <div class="top-right">
@@ -229,7 +230,7 @@ export function render() {
   if (!r) { page.innerHTML = `<div class="empty-state"><h2>Página não encontrada</h2><p><a href="${homeRoute()}">Voltar ao início</a></p></div>`; return; }
   if (r.perm && !allowed(r.perm)) { page.innerHTML = `<div class="card empty-state">${icon('shield', 36)}<h2>Acesso restrito</h2><p>Seu perfil (${esc(auth.currentRole()?.name)}) não tem permissão para esta área.</p><a class="btn btn-primary" href="${homeRoute()}">Voltar</a></div>`; drawNav(); return; }
   try {
-    page.innerHTML = recoveryBanner() + demoBanner();
+    page.innerHTML = recoveryBanner() + demoBanner() + (`#/${path}` === homeRoute() ? natal.faixaInicio((auth.currentUser().name || '').trim().split(/\s+/)[0]) : '');
     const holder = document.createElement('div'); page.appendChild(holder);
     r.fn(holder, { params: r.params, query });
     bindDemoBanner();
@@ -273,7 +274,7 @@ const rerender = debounce(() => { if (!document.querySelector('#page [data-hold]
 function loginScreen(msg = '', username = '', { remote = false } = {}) {
   const f = farm();
   root.innerHTML = `<div class="login-page"><div class="login-card">
-    <div class="brand"><img src="${esc(f.logo || 'assets/logo.png')}" alt="${esc(f.name)}"></div>
+    <div class="brand"><img src="${esc(f.logo || 'assets/logo.png')}" alt="${esc(f.name)}"></div>${natal.loginFaixa()}
     <form id="login-form" autocomplete="on">
       <div><h2>Entrar no sistema</h2><div class="muted small">${esc(f.name)} · Gestão integrada</div>
         ${remote ? `<div class="form-intro" style="margin:10px 0 0">${icon('download', 16)} Primeiro acesso neste aparelho: entre com o seu usuário e senha. Os dados da fazenda são baixados automaticamente (precisa de internet só agora).</div>` : ''}</div>
@@ -284,6 +285,7 @@ function loginScreen(msg = '', username = '', { remote = false } = {}) {
       <button type="button" class="link-btn" id="forgot">Esqueci minha senha</button>
       <div class="muted small" style="text-align:center">${remote ? '' : navigator.onLine ? '' : 'Sem internet: o login funciona offline neste aparelho.'}</div>
     </form></div></div>`;
+  natal.neve();
   const form = $('#login-form');
   $('#forgot').onclick = () => remote ? toast('Peça ao administrador para usar "Copiar acesso" ou "Redefinir senha" em Configurações › Usuários.', 'warn', 7000) : forgotScreen(form.u.value);
   if (username) { form.u.value = username; form.p.focus(); } else form.u.focus();
@@ -465,6 +467,7 @@ function forgotScreen(username = '') {
 
 // ---------- Boot ----------
 function start() {
+  natal.tirarNeve();
   shell();
   if (!location.hash || location.hash === '#/' || location.hash === '#' || location.hash.startsWith('#/instalar-novo')) location.replace(homeRoute());
   render();
@@ -475,6 +478,7 @@ function start() {
   });
   sync.autoConnect(auth.currentUser());
   autoBackup();
+  natal.mensagemAoEntrar(auth.currentUser(), farm().name);
 }
 async function autoBackup() {
   if (!db.setting('backup_auto', true) || !auth.can('backup.manage') && !auth.can('dashboard.view')) return;
@@ -486,6 +490,7 @@ async function autoBackup() {
 
 let started = false;
 export async function boot() {
+  natal.aplicarTema();
   if (!window.isSecureContext || !crypto.subtle) {
     root.innerHTML = `<div class="login-page"><div class="login-card"><form><h2>Acesso seguro necessário</h2><p>Abra o sistema por um endereço <b>https://</b> (ou localhost). Isso protege as senhas e permite funcionar offline.</p></form></div></div>`;
     return;
