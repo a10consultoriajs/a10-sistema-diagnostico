@@ -83,8 +83,11 @@ export const debounce = (fn, ms = 200) => { let t; return (...a) => { clearTimeo
 export const PERIODS = [
   ['today', 'Hoje'], ['yesterday', 'Ontem'], ['7d', 'Últimos 7 dias'], ['30d', 'Últimos 30 dias'],
   ['month', 'Este mês'], ['lastmonth', 'Mês anterior'], ['3m', 'Últimos 3 meses'],
-  ['semester', 'Semestre'], ['year', 'Ano'], ['custom', 'Período personalizado'],
+  ['semester', 'Semestre'], ['year', 'Ano'], ['lastyear', 'Ano passado'], ['custom', 'Período personalizado'],
 ];
+// "Todo o período" só aparece nas listas que pedem (filtro { type: 'period', all: true }), não em telas com gráfico por dia.
+export const ALL_PERIOD = ['all', 'Todo o período'];
+const ALL_FROM = '1900-01-01', ALL_TO = '9999-12-31';
 export function periodRange(key, custom = {}) {
   const t = today(), d = new Date();
   const y = d.getFullYear(), m = d.getMonth();
@@ -98,6 +101,8 @@ export function periodRange(key, custom = {}) {
     case '3m': return { from: toISODate(new Date(y, m - 2, 1)), to: t };
     case 'semester': return { from: toISODate(new Date(y, m < 6 ? 0 : 6, 1)), to: t };
     case 'year': return { from: toISODate(new Date(y, 0, 1)), to: t };
+    case 'lastyear': return { from: toISODate(new Date(y - 1, 0, 1)), to: toISODate(new Date(y - 1, 11, 31)) };
+    case 'all': return { from: ALL_FROM, to: ALL_TO };
     case 'custom': return { from: custom.from || addDays(t, -29), to: custom.to || t };
     default: return { from: addDays(t, -29), to: t };
   }
@@ -110,4 +115,4 @@ export function previousRange({ from, to }) {
 export const inRange = (date, r) => !!date && date.slice(0, 10) >= r.from && date.slice(0, 10) <= r.to;
 export const daysOf = (r) => { const out = []; let x = r.from; while (x <= r.to) { out.push(x); x = addDays(x, 1); } return out; };
 export const monthsOf = (r) => { const out = []; let x = monthKey(r.from); const end = monthKey(r.to); while (x <= end) { out.push(x); x = addMonthKey(x, 1); } return out; };
-export const periodLabel = (r) => r.from === r.to ? fmtDate(r.from) : `${fmtDate(r.from)} a ${fmtDate(r.to)}`;
+export const periodLabel = (r) => r.from === ALL_FROM && r.to === ALL_TO ? 'Todo o período' : r.from === r.to ? fmtDate(r.from) : `${fmtDate(r.from)} a ${fmtDate(r.to)}`;

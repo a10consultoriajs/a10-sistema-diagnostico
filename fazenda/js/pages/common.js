@@ -1,6 +1,6 @@
 // Peças comuns das telas: estado persistente, filtros, seletor de período e lista padrão.
 import { $, $$, icon, mountTable, pageHead } from '../ui.js';
-import { esc, PERIODS, periodRange, normalize, debounce, periodLabel } from '../util.js';
+import { esc, PERIODS, ALL_PERIOD, periodRange, normalize, debounce, periodLabel } from '../util.js';
 import { exportTable } from '../export.js';
 
 const states = new Map();
@@ -9,8 +9,9 @@ export function pageState(key, defaults) {
   return states.get(key);
 }
 
-export function periodSelect(st, key = 'period') {
-  return `<span class="period"><select class="input" data-period="${key}">${PERIODS.map(([k, l]) => `<option value="${k}" ${st[key] === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+export function periodSelect(st, key = 'period', { all = false } = {}) {
+  const opts = all ? [ALL_PERIOD, ...PERIODS] : PERIODS;
+  return `<span class="period"><select class="input" data-period="${key}">${opts.map(([k, l]) => `<option value="${k}" ${st[key] === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <span data-custom="${key}" ${st[key] === 'custom' ? '' : 'hidden'} class="period"><input class="input" type="date" data-from value="${st.from || ''}"><span class="muted">até</span><input class="input" type="date" data-to value="${st.to || ''}"></span></span>`;
 }
 export function bindPeriod(root, st, onChange, key = 'period') {
@@ -37,7 +38,7 @@ export function listPage(el, cfg) {
     <div class="filters">${filters.map(f => {
       if (f.type === 'search') return `<input class="input search-inline" type="search" data-q="${f.key}" placeholder="${esc(f.placeholder || 'Filtrar…')}" value="${esc(st[f.key] || '')}">`;
       if (f.type === 'select') { const o = typeof f.options === 'function' ? f.options() : f.options; return `<select class="input" data-s="${f.key}"><option value="">${esc(f.label)}: todos</option>${o.map(x => { const [v, l] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}" ${st[f.key] === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`; }
-      if (f.type === 'period') return periodSelect(st, f.key || 'period');
+      if (f.type === 'period') return periodSelect(st, f.key || 'period', { all: !!f.all });
       return '';
     }).join('')}</div>
     <div class="summary-host"></div><div class="table-host"></div>`;
