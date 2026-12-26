@@ -151,7 +151,10 @@ export function order(el) {
   };
   const place = (x, y) => {
     drag.tile.style.left = `${x - drag.dx}px`; drag.tile.style.top = `${y - drag.dy}px`;
+    // O quadro arrastado fica debaixo do dedo: some dele por um instante para achar o quadro de baixo
+    drag.tile.style.visibility = 'hidden';
     const under = document.elementFromPoint(x, y)?.closest('.ord-tile, .ord-ph');
+    drag.tile.style.visibility = '';
     if (!under || under === drag.ph || under === drag.tile || !grid.contains(under)) return;
     const r = under.getBoundingClientRect();
     const before = (y < r.top + r.height / 2) || (y < r.bottom && x < r.left + r.width / 2);
@@ -182,6 +185,9 @@ export function order(el) {
     drag.scroll = e.clientY < 70 ? -12 : e.clientY > window.innerHeight - 70 ? 12 : 0;
     place(e.clientX, e.clientY);
   }, { passive: false });
+  // iPhone: segura a rolagem da página enquanto arrasta pela alça
+  grid.addEventListener('touchstart', (e) => { if (e.target.closest('.ord-grip')) e.preventDefault(); }, { passive: false });
+  window.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
   window.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.id) endDrag(); });
   window.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) endDrag(); });
 
