@@ -360,7 +360,7 @@ select.input { padding-right: 32px; }
 }
 
 .ord-grid { margin-bottom: 12px; }
-.ord-tile { position: relative; border-radius: 14px; outline: 2px dashed var(--gold-600); outline-offset: 2px; background: var(--bg); user-select: none; -webkit-user-select: none; }
+.ord-tile { position: relative; border-radius: 14px; outline: 2px dashed var(--gold-600); outline-offset: 2px; background: var(--bg); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ord-tile .ord-card { pointer-events: none; }
 .ord-tile .stat { padding-right: 54px; }
 .ord-grip { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; border-radius: 10px; background: var(--gold-100); color: var(--brown-700); font-size: 24px; line-height: 1; cursor: grab; touch-action: none; }
