@@ -15,6 +15,8 @@
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* Sem zoom de dois toques no celular: tocar rápido (como no Apagar da calculadora) não aumenta a tela */
+html, * { touch-action: manipulation; }
 body { margin: 0; font-family: var(--font); font-size: 15px; line-height: 1.45; color: var(--ink); background: var(--bg); overflow-x: hidden; }
 body.no-scroll { overflow: hidden; }
 a { color: var(--green-700); text-decoration: none; }
@@ -496,3 +498,8 @@ select.input { padding-right: 32px; }
 @keyframes natal-entra { from { transform: translateY(14px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .natal-luzes i, .natal-neve, .natal-card { animation: none !important; } .natal-neve { display: none; } }
 @media print { .natal-luzes, .natal-neve, .natal-banner, .natal-wrap { display: none !important; } }
+
+/* iPhone: campos com letra de 16px ou mais não fazem a tela aumentar ao tocar neles */
+@media (pointer: coarse) {
+  .input:not(.input-big), .search input, input:not([class]), select:not([class]), textarea:not([class]) { font-size: 16px; }
+}
