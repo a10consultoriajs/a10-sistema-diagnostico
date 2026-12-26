@@ -1,4 +1,4 @@
-// DASHBOARD — primeira tela após o login. Todos os números vêm dos registros reais.
+// TELA DE INÍCIO — primeira tela após o login. Todos os números vêm dos registros reais.
 import * as db from '../db.js';
 import * as St from '../stats.js';
 import { can } from '../auth.js';
@@ -7,14 +7,23 @@ import { esc, fmtNum, fmtMoney, fmtHours, today, addDays, diffDays, previousRang
 import { stockValue, lowStock } from '../services.js';
 import { computeAlerts, openAlerts } from '../alerts.js';
 import { pageState, periodSelect, bindPeriod, rangeOf } from './common.js';
+import * as F from '../forms.js';
 
 const pct = (a, b) => b ? ((a - b) / b) * 100 : null;
 const delta = (a, b, unit = '') => { const p = pct(a, b); return p == null ? '' : `<span class="${p >= 0 ? 'delta-up' : 'delta-down'}">${p >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(p), 0)}%</span> vs período anterior`; };
 
 export function render(el) {
   const st = pageState('dash', { period: '30d' });
-  el.innerHTML = `<div class="page-head"><div><h1>Dashboard</h1><p class="muted" id="d-range"></p></div><div class="page-actions">${periodSelect(st)}</div></div>
+  // Atalhos do leite no topo: os lançamentos mais usados do dia a dia, em botões grandes
+  const shortcuts = can('milk.edit') ? `<div class="home-quick">
+      <a class="home-btn" href="#/leite/lancar"><span class="hb-ico">${icon('milk', 30)}</span><span><b>Lançamento do leite</b><small>Retirada: período, horário e litros</small></span></a>
+      <button type="button" class="home-btn" data-act="coleta"><span class="hb-ico">${icon('truck', 30)}</span><span><b>Coleta de leite</b><small>Saída: litros que a coleta levou</small></span></button>
+    </div>` : '';
+  el.innerHTML = `<div class="page-head"><div><h1>Tela de início</h1></div></div>
+    ${shortcuts}
+    <div class="home-stats-head"><p class="muted" id="d-range"></p><div class="page-actions">${periodSelect(st)}</div></div>
     <div id="d-body"></div>`;
+  const cb = $('[data-act=coleta]', el); if (cb) cb.onclick = () => F.collectionForm();
   bindPeriod(el, st, () => draw(el, st));
   draw(el, st);
 }
@@ -32,6 +41,9 @@ function draw(el, st) {
   const emps = db.count('employees', e => e.status !== 'Desligado');
   const low = lowStock().length;
   const cards = [];
+  if (can('milk.view')) cards.push(
+    statCard({ label: 'Leite hoje', value: `${fmtNum(milkToday)} L`, sub: `ontem ${fmtNum(milkYest)} L`, icon: 'droplet', tone: 'blue', href: '#/leite/painel' }),
+    statCard({ label: 'Média por vaca', value: `${fmtNum(avg)} L/dia`, sub: `${fmtNum(milkP)} L no período · ${delta(milkP, milkPrev)}`, icon: 'milk', tone: 'blue', href: '#/leite/painel' }));
   if (can('herd.view')) cards.push(
     statCard({ label: 'Total de animais', value: fmtNum(h.total, 0), sub: `${fmtNum(h.females, 0)} fêmeas · ${fmtNum(h.males, 0)} machos ativos`, icon: 'cow', href: '#/rebanho/animais' }),
     statCard({ label: 'Animais ativos', value: fmtNum(h.active, 0), sub: `${fmtNum(h.total - h.active, 0)} fora do rebanho${h.discarded ? ` (${fmtNum(h.discarded, 0)} descarte)` : ''}`, icon: 'check', href: '#/rebanho/animais' }),
@@ -39,9 +51,6 @@ function draw(el, st) {
     statCard({ label: 'Prenhas', value: fmtNum(h.pregnant, 0), sub: `${fmtNum(h.pregnantCows, 0)} ${h.pregnantCows === 1 ? 'vaca' : 'vacas'} · ${fmtNum(h.pregnantHeifers, 0)} ${h.pregnantHeifers === 1 ? 'novilha' : 'novilhas'}`, icon: 'heart', tone: 'rose', href: '#/rebanho/reproducao' }),
     statCard({ label: 'Nascimentos', value: fmtNum(births, 0), sub: 'no período', icon: 'star', tone: 'gold', href: '#/rebanho/nascimentos' }),
     statCard({ label: 'Mortalidade', value: fmtNum(deaths, 0), sub: h.active ? `${fmtNum(deaths / (h.active + deaths) * 100, 1)}% do rebanho` : 'no período', icon: 'trendDown', tone: 'rose', href: '#/rebanho/mortalidade' }));
-  if (can('milk.view')) cards.push(
-    statCard({ label: 'Leite hoje', value: `${fmtNum(milkToday)} L`, sub: `ontem ${fmtNum(milkYest)} L`, icon: 'droplet', tone: 'blue', href: '#/leite/painel' }),
-    statCard({ label: 'Média por vaca', value: `${fmtNum(avg)} L/dia`, sub: `${fmtNum(milkP)} L no período · ${delta(milkP, milkPrev)}`, icon: 'milk', tone: 'blue', href: '#/leite/painel' }));
   if (can('feed.view')) cards.push(
     statCard({ label: 'Ração produzida', value: `${fmtNum(fProd, 0)} kg`, sub: `${St.batchesIn(r).length} lotes no período`, icon: 'factory', tone: 'gold', href: '#/racao/lotes' }),
     statCard({ label: 'Ração distribuída', value: `${fmtNum(fDist, 0)} kg`, sub: `${fmtNum(St.feedPerAnimal(r), 2)} kg/animal · saldo ${fmtNum(St.feedBalance(), 0)} kg`, icon: 'truck', tone: 'gold', href: '#/racao/distribuicao' }));

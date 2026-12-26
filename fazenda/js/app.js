@@ -29,7 +29,7 @@ const root = document.getElementById('root');
 
 // ---------- Menu ----------
 const MENU = [
-  { href: '#/dashboard', label: 'Dashboard', icon: 'dashboard', perm: 'dashboard.view' },
+  { href: '#/dashboard', label: 'Tela de início', icon: 'dashboard', perm: 'dashboard.view' },
   { href: '#/visao-geral', label: 'Visão geral da fazenda', icon: 'eye', perm: 'dashboard.view' },
   { href: '#/rapido', label: 'Lançamento rápido', icon: 'zap' },
   { label: 'Rebanho', icon: 'cow', perm: 'herd.view', key: 'rebanho', items: [
