@@ -267,7 +267,10 @@ export function milkDayForm(preset = {}) {
       person(), notes,
     ],
     onChange: (v, api, name) => { if (name === 'date') { const f = fill(v.date); for (const [k] of PERIODS3) api.set(k, f[k]); } },
-    onSubmit: (v) => { const r = S.saveMilkDay(v); toast(`Leite do dia salvo (${r.length} ${r.length === 1 ? 'período' : 'períodos'}).`); },
+    againLabel: 'Salvar e lançar o dia anterior',
+    onSubmit: (v) => { const r = S.saveMilkDay(v); toast(`Leite de ${fmtDate(v.date)} salvo (${r.length} ${r.length === 1 ? 'período' : 'períodos'}).`); },
+    // Para passar lançamentos antigos para o sistema: do mais recente para o mais antigo
+    onAgain: (v) => milkDayForm({ date: addDays(v.date, -1), responsible: v.responsible }),
   });
 }
 
@@ -307,7 +310,9 @@ export function collectionForm(id = null, preset = {}) {
       { ...notes, label: 'Observação (nº do ticket, temperatura…)' },
     ],
     danger: danger('milk_production', id),
-    onSubmit: (v) => { S.saveMilkTotal({ ...v, shift: 'coleta' }, id); toast(m ? 'Coleta atualizada.' : 'Coleta registrada.'); },
+    againLabel: m ? null : 'Salvar e lançar outra coleta',
+    onSubmit: (v) => { S.saveMilkTotal({ ...v, shift: 'coleta' }, id); toast(m ? 'Coleta atualizada.' : `Coleta de ${fmtDate(v.date)} registrada.`); },
+    onAgain: (v) => collectionForm(null, { date: v.date, responsible: v.responsible }),
   });
 }
 

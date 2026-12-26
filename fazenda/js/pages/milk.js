@@ -17,7 +17,7 @@ export function register(el) {
   const cows = St.lactatingCount();
   const lastCol = db.where('milk_production', m => St.isCollection(m)).sort((a, b) => b.date.localeCompare(a.date))[0];
   const chk = lastCol ? St.collectionCheck({ from: lastCol.date, to: lastCol.date })[0] : null;
-  el.innerHTML = `${pageHead('Registrar produção', 'O leite é lançado pelo total de cada ordenha: manhã, tarde e noite. O total do dia é a soma dos três.')}
+  el.innerHTML = `${pageHead('Registrar produção', 'O leite é lançado pelo total de cada ordenha: manhã, tarde e noite. Dá para lançar dias anteriores: troque a data ou use "Salvar e lançar o dia anterior".')}
     <div class="qgrid" style="margin-bottom:18px">
       ${can('milk.edit') ? `<button class="qtile" data-go="day"><span class="qi">${icon('milk', 26)}</span><b>Medição da fazenda</b><span>Total de manhã, tarde e noite</span></button>
       <button class="qtile" data-go="col"><span class="qi">${icon('truck', 26)}</span><b>Medição da coleta</b><span>Litros que a coleta informou</span></button>` : ''}
