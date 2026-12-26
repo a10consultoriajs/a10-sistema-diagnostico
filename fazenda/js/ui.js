@@ -132,6 +132,7 @@ export function confirmDialog(message, { title = 'Confirmar', ok = 'Confirmar', 
 // ---------- Fontes de dados para autocomplete ----------
 const SOURCES = {};
 export const registerSource = (name, fn) => { SOURCES[name] = fn; };
+export const sourceOptions = (name) => (SOURCES[name] || (() => []))({}, {});
 const getOptions = (f, vals) => {
   if (f.source) return (SOURCES[f.source] || (() => []))(f, vals);
   const o = typeof f.options === 'function' ? f.options(vals) : (f.options || []);

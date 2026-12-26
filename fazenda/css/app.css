@@ -338,6 +338,31 @@ select.input { padding-right: 32px; }
 
 /* ---------- Responsivo ---------- */
 .backdrop { display: none; }
+
+/* ---------- Lançamento do leite (calculadora) ---------- */
+.milk-launch { max-width: 520px; margin: 0 auto; }
+.ml-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+.ml-lbl { font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.ml-periods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ml-period { min-height: 64px; border: 2px solid #D6D0C2; background: #fff; border-radius: 14px; font: inherit; font-size: 17px; font-weight: 700; color: var(--ink-2); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.ml-period .ml-pstate { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.ml-period.on { background: var(--green-600); border-color: var(--green-600); color: #fff; }
+.ml-period.on .ml-pstate { color: #E3EFE5; }
+.ml-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ml-field { display: flex; flex-direction: column; gap: 6px; }
+.ml-field .input { font-size: 16px; }
+.ml-calc { display: flex; flex-direction: column; gap: 8px; }
+.ml-screen { background: var(--green-900); color: #fff; border-radius: 14px; padding: 14px 18px; display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; font-variant-numeric: tabular-nums; }
+.ml-screen span { font-size: 44px; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
+.ml-screen small { font-size: 15px; color: #BFD6C4; }
+.ml-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ml-key { min-height: 62px; border: 1px solid var(--line); background: var(--panel-2); border-radius: 12px; font: inherit; font-size: 26px; font-weight: 700; color: var(--ink); cursor: pointer; }
+.ml-key:active { background: var(--green-100); }
+.ml-back { color: var(--rose-700); }
+.ml-clear { align-self: flex-end; }
+.ml-save { width: 100%; }
+.ml-key:focus-visible, .ml-period:focus-visible { outline: 3px solid var(--green-500); outline-offset: 2px; }
+
 @media (max-width: 1100px) { .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
   .sidebar { transform: translateX(-100%); box-shadow: 0 0 40px rgba(0,0,0,.3); }

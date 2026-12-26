@@ -4,8 +4,9 @@ import * as S from '../services.js';
 import * as F from '../forms.js';
 import * as St from '../stats.js';
 import { can } from '../auth.js';
-import { icon, $, $$, badge, mountTable, chart, COLORS, pageHead, statCard } from '../ui.js';
-import { esc, fmtDate, fmtNum, today, addDays, inRange, sum, groupBy, num, periodRange, previousRange, periodLabel, PERIODS, fmtMonthShort, diffDays, monthKey, toISODate } from '../util.js';
+import { icon, $, $$, badge, mountTable, chart, COLORS, pageHead, statCard, mountCombo, sourceOptions, toast } from '../ui.js';
+import { currentUser } from '../auth.js';
+import { esc, nowTime, fmtDate, fmtNum, today, addDays, inRange, sum, groupBy, num, periodRange, previousRange, periodLabel, PERIODS, fmtMonthShort, diffDays, monthKey, toISODate } from '../util.js';
 import { shiftLabel } from '../config.js';
 import { animalLink } from './herd.js';
 import { listPage, pageState, periodSelect, bindPeriod, rangeOf, sumBox } from './common.js';
@@ -17,9 +18,9 @@ export function register(el) {
   const cows = St.lactatingCount();
   const lastCol = db.where('milk_production', m => St.isCollection(m)).sort((a, b) => b.date.localeCompare(a.date))[0];
   const chk = lastCol ? St.collectionCheck({ from: lastCol.date, to: lastCol.date })[0] : null;
-  el.innerHTML = `${pageHead('Registrar produção', 'O leite é lançado pelo total de cada ordenha: manhã, tarde e noite. Dá para lançar dias anteriores: troque a data ou use "Salvar e lançar o dia anterior".')}
+  el.innerHTML = `${pageHead('Registrar produção', 'O leite é lançado pelo total de cada ordenha: manhã, tarde e noite. Dá para lançar dias anteriores trocando a data.')}
     <div class="qgrid" style="margin-bottom:18px">
-      ${can('milk.edit') ? `<button class="qtile" data-go="day"><span class="qi">${icon('milk', 26)}</span><b>Medição da fazenda</b><span>Total de manhã, tarde e noite</span></button>
+      ${can('milk.edit') ? `<button class="qtile" data-go="day"><span class="qi">${icon('milk', 26)}</span><b>Lançamento do leite</b><span>Período, horário e litros</span></button>
       <button class="qtile" data-go="col"><span class="qi">${icon('truck', 26)}</span><b>Medição da coleta</b><span>Litros que a coleta informou</span></button>` : ''}
     </div>
     <div class="stats">
@@ -31,7 +32,7 @@ export function register(el) {
     </div>
     <div class="card" style="margin-bottom:16px"><div class="card-head"><h3>Lançamentos de hoje</h3><a href="#/leite/historico" class="small">Ver todos os dias</a></div><div id="today-t"></div></div>
     <div class="card"><div class="card-head"><h3>Últimos 7 dias</h3><span class="muted small">toque num dia para lançar ou corrigir</span></div><div id="week-t"></div></div>`;
-  $('[data-go=day]', el) && ($('[data-go=day]', el).onclick = () => F.milkDayForm());
+  $('[data-go=day]', el) && ($('[data-go=day]', el).onclick = () => { location.hash = '#/leite/lancar'; });
   $('[data-go=col]', el) && ($('[data-go=col]', el).onclick = () => F.collectionForm());
   mountTable($('#today-t', el), {
     id: 'milk-today-lines', rows: db.where('milk_production', m => m.date === t), columns: LINE_COLS, defaultSort: { key: 'date', dir: 'desc' },
@@ -50,6 +51,81 @@ export function register(el) {
       { key: 'col', label: 'Coleta', align: 'right', value: (r) => r.col?.collected, render: (r) => r.col ? `${fmtNum(r.col.collected)} L <span class="small ${diffCls(r.col.diff)}">${diffText(r.col.diff)}</span>` : '<span class="muted">—</span>', hideSm: true }],
     onRowClick: can('milk.edit') ? (r) => F.milkDayForm({ date: r.date }) : null,
   });
+}
+
+// LANÇAMENTO DO LEITE — tela própria: período em cima, horário, calculadora grande para os litros,
+// responsável e observação. Cada Salvar é um lançamento (o mesmo período pode ter mais de um; os litros somam).
+const PERIODS3 = [['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']];
+const shiftNow = () => { const h = new Date().getHours(); return h < 12 ? 'manha' : h < 18 ? 'tarde' : 'noite'; };
+export function launch(el, { query = {} } = {}) {
+  if (!can('milk.edit')) { el.innerHTML = '<div class="card empty-state">Sem permissão para lançar leite.</div>'; return; }
+  const date0 = query.data && query.data <= today() ? query.data : today();
+  const st = { date: date0, shift: shiftNow(), time: nowTime(), liters: '', responsible: currentUser()?.name || '', notes: '' };
+  const dayTotals = (d) => { const m = new Map(); for (const x of db.where('milk_production', r => !r.animal_id && r.date === d)) m.set(x.shift, (m.get(x.shift) || 0) + num(x.liters)); return m; };
+  el.innerHTML = `<div class="crumbs"><a href="#/rapido">Lançamento rápido</a> › Lançamento do leite</div>
+    ${pageHead('Lançamento do leite', 'Escolha o período, informe o horário e digite os litros na calculadora.')}
+    <div class="milk-launch" data-hold>
+      <div class="card ml-card">
+        <div class="ml-lbl">Período</div>
+        <div class="ml-periods" role="radiogroup" aria-label="Período">${PERIODS3.map(([k, l]) => `<button type="button" class="ml-period" role="radio" data-s="${k}">${l}<span class="ml-pstate"></span></button>`).join('')}</div>
+        <div class="ml-row">
+          <label class="ml-field"><span class="ml-lbl">Horário da ordenha</span><input class="input" type="time" id="ml-time"></label>
+          <label class="ml-field"><span class="ml-lbl">Data</span><input class="input" type="date" id="ml-date" max="${today()}"></label>
+        </div>
+        <div class="ml-calc">
+          <div class="ml-screen" aria-live="polite"><span id="ml-val">0</span><small>litros</small></div>
+          <div class="ml-keys">${['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', 'back'].map(k => `<button type="button" class="ml-key${k === 'back' ? ' ml-back' : ''}" data-k="${k}" aria-label="${k === 'back' ? 'Apagar' : k}">${k === 'back' ? '⌫' : k}</button>`).join('')}</div>
+          <button type="button" class="btn btn-ghost btn-sm ml-clear" data-k="clear">Limpar</button>
+        </div>
+        <div class="ml-field"><span class="ml-lbl">Responsável</span><div id="ml-resp"></div></div>
+        <label class="ml-field"><span class="ml-lbl">Observação</span><textarea class="input" id="ml-notes" rows="2" placeholder="Opcional"></textarea></label>
+        <div class="form-error" id="ml-err" hidden></div>
+        <button type="button" class="btn btn-primary btn-lg ml-save" id="ml-save">${icon('check', 18)} Salvar lançamento</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><h3 id="ml-day-title"></h3><a href="#/leite/historico" class="small">Registro do leite</a></div><div id="ml-day"></div></div>`;
+  const hold = $('[data-hold]', el), dirty = () => hold.classList.add('dirty');
+  const timeI = $('#ml-time', el), dateI = $('#ml-date', el), notesI = $('#ml-notes', el), saveB = $('#ml-save', el), err = $('#ml-err', el);
+  timeI.value = st.time; dateI.value = st.date;
+  mountCombo($('#ml-resp', el), { options: () => sourceOptions('person'), value: st.responsible, allowFree: true, placeholder: 'Quem tirou o leite', onSelect: (v) => { st.responsible = v || ''; dirty(); } });
+  const draw = () => {
+    const t = dayTotals(st.date);
+    $$('.ml-period', el).forEach(b => { const k = b.dataset.s, on = k === st.shift; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); $('.ml-pstate', b).textContent = t.get(k) ? `${fmtNum(t.get(k))} L lançado` : 'a lançar'; });
+    $('#ml-val', el).textContent = st.liters || '0';
+    $('#ml-day-title', el).textContent = st.date === today() ? 'Lançamentos de hoje' : `Lançamentos de ${fmtDate(st.date)}`;
+    mountTable($('#ml-day', el), { id: 'milk-launch-day', rows: db.where('milk_production', x => x.date === st.date), columns: LINE_COLS, defaultSort: { key: 'date', dir: 'desc' }, empty: 'Nenhum leite lançado neste dia.', onRowClick: (x) => F.milkForm(x.id) });
+  };
+  const press = (k) => {
+    let v = st.liters;
+    if (k === 'clear') v = '';
+    else if (k === 'back') v = v.slice(0, -1);
+    else if (k === ',') { if (!v.includes(',')) v = (v || '0') + ','; }
+    else { if (v === '0') v = ''; const dec = v.split(',')[1]; if (v.replace(',', '').length < 7 && !(dec && dec.length >= 2)) v += k; }
+    st.liters = v; dirty(); err.hidden = true; $('#ml-val', el).textContent = v || '0';
+  };
+  $$('[data-k]', el).forEach(b => { b.onclick = () => press(b.dataset.k); });
+  $$('.ml-period', el).forEach(b => { b.onclick = () => { st.shift = b.dataset.s; err.hidden = true; draw(); }; });
+  timeI.oninput = () => { st.time = timeI.value; dirty(); };
+  dateI.onchange = () => { if (!dateI.value || dateI.value > today()) { dateI.value = st.date; return; } st.date = dateI.value; err.hidden = true; draw(); };
+  notesI.oninput = () => { st.notes = notesI.value; dirty(); };
+  // Teclado do computador: números, vírgula/ponto e apagar
+  const onKey = (e) => {
+    if (!el.isConnected) { window.removeEventListener('keydown', onKey); return; }
+    if (document.querySelector('.modal-wrap') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+    if (/^[0-9]$/.test(e.key)) press(e.key); else if (e.key === ',' || e.key === '.') press(','); else if (e.key === 'Backspace') press('back'); else return;
+    e.preventDefault();
+  };
+  window.addEventListener('keydown', onKey);
+  saveB.onclick = () => {
+    try {
+      const r = S.saveMilkEntry({ date: st.date, shift: st.shift, time: st.time, liters: st.liters, responsible: st.responsible, notes: st.notes });
+      hold.classList.remove('dirty');
+      toast(`Leite da ${shiftLabel(r.shift).toLowerCase()} de ${fmtDate(r.date)} salvo: ${fmtNum(r.liters)} L.`);
+      st.liters = ''; st.notes = ''; notesI.value = ''; st.time = nowTime(); timeI.value = st.time;
+      draw();
+    } catch (e) { err.hidden = false; err.textContent = e.message; }
+  };
+  draw();
 }
 
 const diffCls = (d) => d == null || Math.abs(d) < 0.005 ? '' : d < 0 ? 'delta-down' : 'delta-up';
@@ -80,12 +156,12 @@ export function collection(el) {
 
 const kindOf = (m) => St.isCollection(m) ? 'coleta' : m.animal_id ? 'vaca' : 'fazenda';
 // Hora em que o lançamento foi feito (no horário do aparelho)
-const hourOf = (m) => { if (!m.created_at) return '—'; const d = new Date(m.created_at); return isNaN(d) ? '—' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const lineSort = (m) => `${m.date} ${m.created_at || ''}`;
+const hourOf = (m) => { if (m.time) return String(m.time).slice(0, 5); if (!m.created_at) return '—'; const d = new Date(m.created_at); return isNaN(d) ? '—' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const lineSort = (m) => `${m.date} ${hourOf(m)}`;
 // Colunas do registro em linha (como uma folha de papel): data, horário, medição, litros, responsável
 const LINE_COLS = [
   { key: 'date', label: 'Data', value: lineSort, text: (m) => fmtDate(m.date), render: (m) => fmtDate(m.date) },
-  { key: 'hour', label: 'Horário', value: (m) => m.created_at || '', text: hourOf, render: hourOf },
+  { key: 'hour', label: 'Horário', value: (m) => hourOf(m), text: hourOf, render: hourOf },
   { key: 'shift', label: 'Medição', text: (m) => m.animal_id ? `${shiftLabel(m.shift)} · ${S.animalLabel(db.get('animals', m.animal_id))}` : St.isCollection(m) ? 'Coleta' : `Fazenda · ${shiftLabel(m.shift)}`, render: (m) => badge(St.isCollection(m) ? 'Coleta' : shiftLabel(m.shift), m.shift === 'coleta' ? 'green' : m.shift === 'manha' ? 'gold' : m.shift === 'noite' ? 'neutral' : 'blue') + (m.animal_id ? ` <span class="small">${animalLink(m.animal_id)}</span>` : '') },
   { key: 'liters', label: 'Litros', align: 'right', value: (m) => num(m.liters), text: (m) => fmtNum(m.liters), render: (m) => `<b>${fmtNum(m.liters)} L</b>` },
   { key: 'responsible', label: 'Responsável', value: (m) => m.responsible || '', render: (m) => esc(m.responsible || '—') },

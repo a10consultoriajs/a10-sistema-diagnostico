@@ -11,7 +11,7 @@ import { pageState } from './common.js';
 export const QUICK_ACTIONS = [
   { k: 'animal', label: 'Novo animal', icon: 'cow', perm: 'herd.edit', fn: () => F.animalForm() },
   { k: 'birth', label: 'Nascimento', icon: 'star', perm: 'births.edit', fn: () => F.birthForm() },
-  { k: 'milk', label: 'Leite do dia', icon: 'milk', perm: 'milk.edit', fn: () => F.milkDayForm() },
+  { k: 'milk', label: 'Lançamento do leite', icon: 'milk', perm: 'milk.edit', fn: () => { location.hash = '#/leite/lancar'; } },
   { k: 'death', label: 'Mortalidade', icon: 'trendDown', perm: 'deaths.edit', fn: () => F.deathForm(), rose: true },
   { k: 'discard', label: 'Descarte', icon: 'arrowOut', perm: 'herd.edit', fn: () => F.discardForm(), rose: true },
   { k: 'dist', label: 'Distribuição de ração', icon: 'truck', perm: 'feed.edit', fn: () => F.distributionForm() },
@@ -24,7 +24,7 @@ export const QUICK_ACTIONS = [
 ];
 
 const TILES = [
-  { k: 'milk', label: 'Leite do dia', sub: 'Total de manhã, tarde e noite', icon: 'milk', perm: 'milk.edit' },
+  { k: 'milk', label: 'Lançamento do leite', sub: 'Período, horário e litros', icon: 'milk', perm: 'milk.edit', fn: () => { location.hash = '#/leite/lancar'; } },
   { k: 'coleta', label: 'Coleta de leite', sub: 'Litros que a coleta informou', icon: 'truck', perm: 'milk.edit', fn: () => F.collectionForm() },
   { k: 'birth', label: 'Nascimento', sub: 'Cria já entra no rebanho', icon: 'star', perm: 'births.edit' },
   { k: 'dist', label: 'Distribuir ração', sub: 'Lote → kg → nº de animais', icon: 'truck', perm: 'feed.edit' },

@@ -211,17 +211,24 @@ export function saveMilkDay(v) {
   }
   return out;
 }
+// Lançamento do leite: um registro por data e período (manhã, tarde, noite), com horário da ordenha.
+// Cada toque em Salvar é um lançamento novo (o mesmo período pode ter mais de um; os litros somam).
+export function saveMilkEntry(v) {
+  if (!v.date) throw new Error('Informe a data.');
+  if (v.date > today()) throw new Error('A data não pode ser futura.');
+  if (!['manha', 'tarde', 'noite'].includes(v.shift)) throw new Error('Escolha o período.');
+  if (!v.time) throw new Error('Informe o horário.');
+  const l = num(v.liters);
+  if (!(l > 0) || l > 100000) throw new Error('Digite a quantidade de litros.');
+  return db.insert('milk_production', { date: v.date, shift: v.shift, time: v.time, animal_id: null, liters: l, responsible: v.responsible || null, notes: v.notes || null });
+}
 // Edição de um total de período (ou de uma coleta) já lançado
 export function saveMilkTotal(v, id = null) {
   if (!v.date) throw new Error('Informe a data.');
   if (v.date > today()) throw new Error('A data não pode ser futura.');
   const l = num(v.liters);
   if (!(l >= 0) || l > 100000) throw new Error('Quantidade de litros inválida.');
-  if (v.shift !== 'coleta') {
-    const dup = db.find('milk_production', m => !m.animal_id && m.date === v.date && m.shift === v.shift && m.id !== id);
-    if (dup) throw new Error(`Já existe o total da ${shiftLabel(v.shift).toLowerCase()} de ${fmtDate(v.date)} (${fmtNum(dup.liters)} L). Abra esse lançamento para corrigir.`);
-  }
-  const data = { date: v.date, shift: v.shift, animal_id: null, liters: l, responsible: v.responsible || null, notes: v.notes || null };
+  const data = { date: v.date, shift: v.shift, animal_id: null, liters: l, responsible: v.responsible || null, notes: v.notes || null, ...(v.time !== undefined ? { time: v.time || null } : {}) };
   return id ? db.update('milk_production', id, data) : db.insert('milk_production', data);
 }
 
