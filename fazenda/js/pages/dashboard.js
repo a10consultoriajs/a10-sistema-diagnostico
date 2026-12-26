@@ -2,13 +2,14 @@
 import * as db from '../db.js';
 import * as St from '../stats.js';
 import { can } from '../auth.js';
-import { icon, $, statCard, chart, COLORS, SERIES } from '../ui.js';
+import { icon, $, $$, statCard, chart, COLORS, SERIES } from '../ui.js';
 import { esc, fmtNum, fmtMoney, fmtHours, today, addDays, diffDays, previousRange, periodLabel, fmtDate, fmtMonthShort, monthsOf, num } from '../util.js';
 import { stockValue, lowStock } from '../services.js';
 import { computeAlerts, openAlerts } from '../alerts.js';
 import { pageState, periodSelect, bindPeriod, rangeOf } from './common.js';
 import * as F from '../forms.js';
 
+const ORDER_KEY = 'home_cards_order';
 const pct = (a, b) => b ? ((a - b) / b) * 100 : null;
 const delta = (a, b, unit = '') => { const p = pct(a, b); return p == null ? '' : `<span class="${p >= 0 ? 'delta-up' : 'delta-down'}">${p >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(p), 0)}%</span> vs período anterior`; };
 
@@ -21,9 +22,11 @@ export function render(el) {
     </div>` : '';
   el.innerHTML = `<div class="page-head"><div><h1>Tela de início</h1></div></div>
     ${shortcuts}
-    <div class="home-stats-head"><p class="muted" id="d-range"></p><div class="page-actions">${periodSelect(st)}</div></div>
+    <div class="home-stats-head"><p class="muted" id="d-range"></p><div class="page-actions">${can('settings.edit') ? `<button type="button" class="btn btn-ghost" data-act="org">${icon('list', 18)} Organizar quadros</button>` : ''}${periodSelect(st)}</div></div>
     <div id="d-body"></div>`;
   const cb = $('[data-act=coleta]', el); if (cb) cb.onclick = () => F.collectionForm();
+  const ob = $('[data-act=org]', el); if (ob) ob.onclick = () => { st.organize = !st.organize; ob.classList.toggle('btn-primary', st.organize); ob.innerHTML = st.organize ? `${icon('check', 18)} Pronto` : `${icon('list', 18)} Organizar quadros`; draw(el, st); };
+  if (ob && st.organize) { ob.classList.add('btn-primary'); ob.innerHTML = `${icon('check', 18)} Pronto`; }
   bindPeriod(el, st, () => draw(el, st));
   draw(el, st);
 }
@@ -61,7 +64,17 @@ function draw(el, st) {
   const alerts = can('alerts.view') ? openAlerts(computeAlerts()).filter(a => a.state === 'novo').slice(0, 5) : [];
   const long = diffDays(r.from, r.to) > 62;
   const body = $('#d-body', el);
-  body.innerHTML = `<div class="stats">${cards.join('')}</div>
+  // Ordem dos quadros: escolhida em "Organizar quadros" e guardada nas configurações da fazenda (vale para todos)
+  const keyOf = (html) => (html.match(/class="stat-label">([^<]*)</) || [, html])[1];
+  const saved = db.setting(ORDER_KEY, []) || [];
+  const pos = (k) => { const i = saved.indexOf(k); return i < 0 ? 1e6 : i; };
+  const items = cards.map((html, i) => ({ key: keyOf(html), html, i })).sort((a, b) => pos(a.key) - pos(b.key) || a.i - b.i);
+  const statsHTML = st.organize
+    ? `<p class="org-hint">Use as setas para mudar a posição dos quadros. A ordem fica salva para todos os usuários. Toque em Pronto quando terminar.</p>
+      <div class="stats org-on">${items.map((it, i) => `<div class="org-item" data-key="${esc(it.key)}"><div class="org-card">${it.html}</div><div class="org-btns"><button type="button" class="btn btn-ghost btn-sm" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Mover ${esc(it.key)} para antes">◀ Antes</button><button type="button" class="btn btn-ghost btn-sm" data-mv="1" ${i === items.length - 1 ? 'disabled' : ''} aria-label="Mover ${esc(it.key)} para depois">Depois ▶</button></div></div>`).join('')}</div>
+      <div class="org-foot"><button type="button" class="btn btn-ghost btn-sm" data-act="org-reset">Voltar à ordem padrão</button></div>`
+    : `<div class="stats">${items.map(it => it.html).join('')}</div>`;
+  body.innerHTML = `${statsHTML}
     ${alerts.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>${icon('bell', 18)} Alertas</h3><a href="#/alertas" class="small">Ver todos</a></div>${alerts.map(a => `<a class="alert-item alert-${a.severity}" href="${a.link || '#/alertas'}" style="color:inherit;text-decoration:none"><div class="a-ico">${icon('alert', 18)}</div><div><div class="a-title">${esc(a.title)}</div><div class="muted small">${esc(a.message)}</div></div></a>`).join('')}</div>` : ''}
     <div class="grid g2">
       ${can('milk.view') ? `<div class="card"><div class="card-head"><h3>${icon('milk', 18)} Produção de leite ${long ? 'por mês' : 'por dia'}</h3><span class="muted small">${fmtNum(milkP)} L</span></div><div class="chart-box"><canvas id="c-milk"></canvas></div></div>
@@ -72,6 +85,16 @@ function draw(el, st) {
       ${can('machines.view') ? `<div class="card"><div class="card-head"><h3>${icon('tractor', 18)} Horas trabalhadas por máquina</h3><span class="muted small">no período</span></div><div class="chart-box"><canvas id="c-mach"></canvas></div></div>` : ''}
     </div>`;
 
+  if (st.organize) {
+    const keys = items.map(it => it.key);
+    $$('.org-item', body).forEach((row, i) => row.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+      const j = i + Number(b.dataset.mv); if (j < 0 || j >= keys.length) return;
+      [keys[i], keys[j]] = [keys[j], keys[i]];
+      db.setSetting(ORDER_KEY, [...keys, ...saved.filter(k => !keys.includes(k))]);
+      draw(el, st);
+    }));
+    const rs = $('[data-act=org-reset]', body); if (rs) rs.onclick = () => { db.setSetting(ORDER_KEY, []); draw(el, st); };
+  }
   if (can('milk.view')) {
     if (long) { const m = St.milkByMonth(r); chart($('#c-milk', el), { type: 'bar', data: { labels: m.map(x => fmtMonthShort(x.month)), datasets: [{ label: 'Litros', data: m.map(x => x.liters), backgroundColor: COLORS.blue, borderRadius: 4 }] } }); }
     else { const m = St.milkByDay(r); chart($('#c-milk', el), { type: 'bar', data: { labels: m.map(x => fmtDate(x.date).slice(0, 5)), datasets: [{ label: 'Litros', data: m.map(x => x.liters), backgroundColor: COLORS.blue, borderRadius: 4 }] } }); }
