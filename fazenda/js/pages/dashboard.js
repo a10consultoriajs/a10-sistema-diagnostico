@@ -2,13 +2,14 @@
 import * as db from '../db.js';
 import * as St from '../stats.js';
 import { can } from '../auth.js';
-import { icon, $, statCard, chart, COLORS, SERIES } from '../ui.js';
+import { icon, $, $$, statCard, chart, COLORS, SERIES, pageHead, toast } from '../ui.js';
 import { esc, fmtNum, fmtMoney, fmtHours, today, addDays, diffDays, previousRange, periodLabel, fmtDate, fmtMonthShort, monthsOf, num } from '../util.js';
 import { stockValue, lowStock } from '../services.js';
 import { computeAlerts, openAlerts } from '../alerts.js';
 import { pageState, periodSelect, bindPeriod, rangeOf } from './common.js';
 import * as F from '../forms.js';
 
+const ORDER_KEY = 'home_cards_order';
 const pct = (a, b) => b ? ((a - b) / b) * 100 : null;
 const delta = (a, b, unit = '') => { const p = pct(a, b); return p == null ? '' : `<span class="${p >= 0 ? 'delta-up' : 'delta-down'}">${p >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(p), 0)}%</span> vs período anterior`; };
 
@@ -61,7 +62,13 @@ function draw(el, st) {
   const alerts = can('alerts.view') ? openAlerts(computeAlerts()).filter(a => a.state === 'novo').slice(0, 5) : [];
   const long = diffDays(r.from, r.to) > 62;
   const body = $('#d-body', el);
-  body.innerHTML = `<div class="stats">${cards.join('')}</div>
+  // Ordem dos quadros: escolhida no menu "Ordem da tela de início" e guardada nas configurações da fazenda (vale para todos)
+  const keyOf = (html) => (html.match(/class="stat-label">([^<]*)</) || [, html])[1];
+  const saved = db.setting(ORDER_KEY, []) || [];
+  const pos = (k) => { const i = saved.indexOf(k); return i < 0 ? 1e6 : i; };
+  const items = cards.map((html, i) => ({ key: keyOf(html), html, i })).sort((a, b) => pos(a.key) - pos(b.key) || a.i - b.i);
+  const statsHTML = `<div class="stats">${items.map(it => it.html).join('')}</div>`;
+  body.innerHTML = `${statsHTML}
     ${alerts.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>${icon('bell', 18)} Alertas</h3><a href="#/alertas" class="small">Ver todos</a></div>${alerts.map(a => `<a class="alert-item alert-${a.severity}" href="${a.link || '#/alertas'}" style="color:inherit;text-decoration:none"><div class="a-ico">${icon('alert', 18)}</div><div><div class="a-title">${esc(a.title)}</div><div class="muted small">${esc(a.message)}</div></div></a>`).join('')}</div>` : ''}
     <div class="grid g2">
       ${can('milk.view') ? `<div class="card"><div class="card-head"><h3>${icon('milk', 18)} Produção de leite ${long ? 'por mês' : 'por dia'}</h3><span class="muted small">${fmtNum(milkP)} L</span></div><div class="chart-box"><canvas id="c-milk"></canvas></div></div>
@@ -95,4 +102,27 @@ function draw(el, st) {
     const hm = St.hoursByMachine(r);
     chart($('#c-mach', el), { type: 'bar', data: { labels: hm.map(x => x.machine?.name || '?'), datasets: [{ label: 'Horas', data: hm.map(x => x.hours), backgroundColor: SERIES.slice(0, hm.length), borderRadius: 4 }] }, options: { indexAxis: 'y', scales: { x: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.06)' } }, y: { grid: { display: false } } } } });
   }
+}
+
+// ORDEM DA TELA DE INÍCIO — menu lateral, entre Alertas e Configurações. A ordem fica nas configurações da fazenda
+// (vai para o servidor) e vale para todos os usuários e aparelhos.
+export const CARD_LABELS = ['Leite hoje', 'Média por vaca', 'Total de animais', 'Animais ativos', 'Lactação', 'Prenhas', 'Nascimentos', 'Mortalidade', 'Ração produzida', 'Ração distribuída', 'Estoque', 'Funcionários ativos', 'Horas de máquinas'];
+export function order(el) {
+  if (!can('settings.edit')) { el.innerHTML = '<div class="card empty-state">Somente quem pode mudar as configurações organiza a Tela de início.</div>'; return; }
+  const saved = db.setting(ORDER_KEY, []) || [];
+  const pos = (k) => { const i = saved.indexOf(k); return i < 0 ? 1e6 : i; };
+  let keys = CARD_LABELS.map((k, i) => ({ k, i })).sort((a, b) => pos(a.k) - pos(b.k) || a.i - b.i).map(x => x.k);
+  el.innerHTML = `${pageHead('Ordem da tela de início', 'Use as setas para escolher a posição de cada quadro de números. Depois toque em Salvar. A ordem vale para todos os usuários e aparelhos.')}
+    <div class="ord-wrap" data-hold><div class="card ord-card"><ol class="ord-list" id="ord-list"></ol>
+      <div class="ord-foot"><button type="button" class="btn btn-ghost" id="ord-reset">Voltar à ordem padrão</button><button type="button" class="btn btn-primary btn-lg" id="ord-save">${icon('check', 18)} Salvar ordem</button></div></div></div>`;
+  const hold = $('[data-hold]', el);
+  const draw = () => {
+    $('#ord-list', el).innerHTML = keys.map((k, i) => `<li class="ord-row"><span class="ord-n">${i + 1}</span><span class="ord-name">${esc(k)}</span>
+      <button type="button" class="btn btn-ghost ord-mv" data-i="${i}" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${esc(k)}">▲</button>
+      <button type="button" class="btn btn-ghost ord-mv" data-i="${i}" data-mv="1" ${i === keys.length - 1 ? 'disabled' : ''} aria-label="Descer ${esc(k)}">▼</button></li>`).join('');
+    $$('.ord-mv', el).forEach(b => { b.onclick = () => { const i = +b.dataset.i, j = i + Number(b.dataset.mv); [keys[i], keys[j]] = [keys[j], keys[i]]; hold.classList.add('dirty'); draw(); }; });
+  };
+  $('#ord-reset', el).onclick = () => { keys = [...CARD_LABELS]; hold.classList.add('dirty'); draw(); };
+  $('#ord-save', el).onclick = () => { hold.classList.remove('dirty'); db.setSetting(ORDER_KEY, keys); toast('Ordem da Tela de início salva.'); location.hash = '#/dashboard'; };
+  draw();
 }
