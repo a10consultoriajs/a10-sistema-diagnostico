@@ -64,7 +64,7 @@ const ROUTES = [
   ['rebanho/reproducao', herd.repro, 'herd.view'], ['rebanho/pesagens', herd.weights, 'herd.view'], ['rebanho/saude', herd.health, 'herd.view'],
   ['rebanho/arvore/:id', animal.treePage, 'herd.view'],
   ['animal/:id', animal.render, 'herd.view'],
-  ['leite/registrar', milk.register, 'milk.view'], ['leite/coleta', milk.collection, 'milk.view'], ['leite/historico', milk.history, 'milk.view'], ['leite/por-animal', milk.byAnimal, 'milk.view'], ['leite/painel', milk.panel, 'milk.view'],
+  ['leite/registrar', milk.register, 'milk.view'], ['leite/lancar', milk.launch, 'milk.view'], ['leite/coleta', milk.collection, 'milk.view'], ['leite/historico', milk.history, 'milk.view'], ['leite/por-animal', milk.byAnimal, 'milk.view'], ['leite/painel', milk.panel, 'milk.view'],
   ['racao/ingredientes', feed.ingredients, 'feed.view'], ['racao/fabricacao', feed.fabrication, 'feed.view'], ['racao/lotes', feed.batches, 'feed.view'],
   ['racao/lote/:id', feed.batchPage, 'feed.view'], ['racao/distribuicao', feed.distribution, 'feed.view'], ['racao/estoque', feed.stock, 'feed.view'], ['racao/consumo', feed.consumption, 'feed.view'],
   ['maquinas/lista', machines.list, 'machines.view'], ['maquina/:id', machines.machinePage, 'machines.view'], ['maquinas/servicos', machines.services, 'machines.view'],
