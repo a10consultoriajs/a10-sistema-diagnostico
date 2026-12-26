@@ -2,7 +2,7 @@
 import * as db from '../db.js';
 import * as St from '../stats.js';
 import { can } from '../auth.js';
-import { icon, $, $$, statCard, chart, COLORS, SERIES } from '../ui.js';
+import { icon, $, $$, statCard, chart, COLORS, SERIES, pageHead, toast } from '../ui.js';
 import { esc, fmtNum, fmtMoney, fmtHours, today, addDays, diffDays, previousRange, periodLabel, fmtDate, fmtMonthShort, monthsOf, num } from '../util.js';
 import { stockValue, lowStock } from '../services.js';
 import { computeAlerts, openAlerts } from '../alerts.js';
@@ -22,11 +22,9 @@ export function render(el) {
     </div>` : '';
   el.innerHTML = `<div class="page-head"><div><h1>Tela de início</h1></div></div>
     ${shortcuts}
-    <div class="home-stats-head"><p class="muted" id="d-range"></p><div class="page-actions">${can('settings.edit') ? `<button type="button" class="btn btn-ghost" data-act="org">${icon('list', 18)} Organizar quadros</button>` : ''}${periodSelect(st)}</div></div>
+    <div class="home-stats-head"><p class="muted" id="d-range"></p><div class="page-actions">${periodSelect(st)}</div></div>
     <div id="d-body"></div>`;
   const cb = $('[data-act=coleta]', el); if (cb) cb.onclick = () => F.collectionForm();
-  const ob = $('[data-act=org]', el); if (ob) ob.onclick = () => { st.organize = !st.organize; ob.classList.toggle('btn-primary', st.organize); ob.innerHTML = st.organize ? `${icon('check', 18)} Pronto` : `${icon('list', 18)} Organizar quadros`; draw(el, st); };
-  if (ob && st.organize) { ob.classList.add('btn-primary'); ob.innerHTML = `${icon('check', 18)} Pronto`; }
   bindPeriod(el, st, () => draw(el, st));
   draw(el, st);
 }
@@ -64,16 +62,12 @@ function draw(el, st) {
   const alerts = can('alerts.view') ? openAlerts(computeAlerts()).filter(a => a.state === 'novo').slice(0, 5) : [];
   const long = diffDays(r.from, r.to) > 62;
   const body = $('#d-body', el);
-  // Ordem dos quadros: escolhida em "Organizar quadros" e guardada nas configurações da fazenda (vale para todos)
+  // Ordem dos quadros: escolhida no menu "Ordem da tela de início" e guardada nas configurações da fazenda (vale para todos)
   const keyOf = (html) => (html.match(/class="stat-label">([^<]*)</) || [, html])[1];
   const saved = db.setting(ORDER_KEY, []) || [];
   const pos = (k) => { const i = saved.indexOf(k); return i < 0 ? 1e6 : i; };
   const items = cards.map((html, i) => ({ key: keyOf(html), html, i })).sort((a, b) => pos(a.key) - pos(b.key) || a.i - b.i);
-  const statsHTML = st.organize
-    ? `<p class="org-hint">Use as setas para mudar a posição dos quadros. A ordem fica salva para todos os usuários. Toque em Pronto quando terminar.</p>
-      <div class="stats org-on">${items.map((it, i) => `<div class="org-item" data-key="${esc(it.key)}"><div class="org-card">${it.html}</div><div class="org-btns"><button type="button" class="btn btn-ghost btn-sm" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Mover ${esc(it.key)} para antes">◀ Antes</button><button type="button" class="btn btn-ghost btn-sm" data-mv="1" ${i === items.length - 1 ? 'disabled' : ''} aria-label="Mover ${esc(it.key)} para depois">Depois ▶</button></div></div>`).join('')}</div>
-      <div class="org-foot"><button type="button" class="btn btn-ghost btn-sm" data-act="org-reset">Voltar à ordem padrão</button></div>`
-    : `<div class="stats">${items.map(it => it.html).join('')}</div>`;
+  const statsHTML = `<div class="stats">${items.map(it => it.html).join('')}</div>`;
   body.innerHTML = `${statsHTML}
     ${alerts.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>${icon('bell', 18)} Alertas</h3><a href="#/alertas" class="small">Ver todos</a></div>${alerts.map(a => `<a class="alert-item alert-${a.severity}" href="${a.link || '#/alertas'}" style="color:inherit;text-decoration:none"><div class="a-ico">${icon('alert', 18)}</div><div><div class="a-title">${esc(a.title)}</div><div class="muted small">${esc(a.message)}</div></div></a>`).join('')}</div>` : ''}
     <div class="grid g2">
@@ -85,16 +79,6 @@ function draw(el, st) {
       ${can('machines.view') ? `<div class="card"><div class="card-head"><h3>${icon('tractor', 18)} Horas trabalhadas por máquina</h3><span class="muted small">no período</span></div><div class="chart-box"><canvas id="c-mach"></canvas></div></div>` : ''}
     </div>`;
 
-  if (st.organize) {
-    const keys = items.map(it => it.key);
-    $$('.org-item', body).forEach((row, i) => row.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
-      const j = i + Number(b.dataset.mv); if (j < 0 || j >= keys.length) return;
-      [keys[i], keys[j]] = [keys[j], keys[i]];
-      db.setSetting(ORDER_KEY, [...keys, ...saved.filter(k => !keys.includes(k))]);
-      draw(el, st);
-    }));
-    const rs = $('[data-act=org-reset]', body); if (rs) rs.onclick = () => { db.setSetting(ORDER_KEY, []); draw(el, st); };
-  }
   if (can('milk.view')) {
     if (long) { const m = St.milkByMonth(r); chart($('#c-milk', el), { type: 'bar', data: { labels: m.map(x => fmtMonthShort(x.month)), datasets: [{ label: 'Litros', data: m.map(x => x.liters), backgroundColor: COLORS.blue, borderRadius: 4 }] } }); }
     else { const m = St.milkByDay(r); chart($('#c-milk', el), { type: 'bar', data: { labels: m.map(x => fmtDate(x.date).slice(0, 5)), datasets: [{ label: 'Litros', data: m.map(x => x.liters), backgroundColor: COLORS.blue, borderRadius: 4 }] } }); }
@@ -118,4 +102,27 @@ function draw(el, st) {
     const hm = St.hoursByMachine(r);
     chart($('#c-mach', el), { type: 'bar', data: { labels: hm.map(x => x.machine?.name || '?'), datasets: [{ label: 'Horas', data: hm.map(x => x.hours), backgroundColor: SERIES.slice(0, hm.length), borderRadius: 4 }] }, options: { indexAxis: 'y', scales: { x: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.06)' } }, y: { grid: { display: false } } } } });
   }
+}
+
+// ORDEM DA TELA DE INÍCIO — menu lateral, entre Alertas e Configurações. A ordem fica nas configurações da fazenda
+// (vai para o servidor) e vale para todos os usuários e aparelhos.
+export const CARD_LABELS = ['Leite hoje', 'Média por vaca', 'Total de animais', 'Animais ativos', 'Lactação', 'Prenhas', 'Nascimentos', 'Mortalidade', 'Ração produzida', 'Ração distribuída', 'Estoque', 'Funcionários ativos', 'Horas de máquinas'];
+export function order(el) {
+  if (!can('settings.edit')) { el.innerHTML = '<div class="card empty-state">Somente quem pode mudar as configurações organiza a Tela de início.</div>'; return; }
+  const saved = db.setting(ORDER_KEY, []) || [];
+  const pos = (k) => { const i = saved.indexOf(k); return i < 0 ? 1e6 : i; };
+  let keys = CARD_LABELS.map((k, i) => ({ k, i })).sort((a, b) => pos(a.k) - pos(b.k) || a.i - b.i).map(x => x.k);
+  el.innerHTML = `${pageHead('Ordem da tela de início', 'Use as setas para escolher a posição de cada quadro de números. Depois toque em Salvar. A ordem vale para todos os usuários e aparelhos.')}
+    <div class="ord-wrap" data-hold><div class="card ord-card"><ol class="ord-list" id="ord-list"></ol>
+      <div class="ord-foot"><button type="button" class="btn btn-ghost" id="ord-reset">Voltar à ordem padrão</button><button type="button" class="btn btn-primary btn-lg" id="ord-save">${icon('check', 18)} Salvar ordem</button></div></div></div>`;
+  const hold = $('[data-hold]', el);
+  const draw = () => {
+    $('#ord-list', el).innerHTML = keys.map((k, i) => `<li class="ord-row"><span class="ord-n">${i + 1}</span><span class="ord-name">${esc(k)}</span>
+      <button type="button" class="btn btn-ghost ord-mv" data-i="${i}" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${esc(k)}">▲</button>
+      <button type="button" class="btn btn-ghost ord-mv" data-i="${i}" data-mv="1" ${i === keys.length - 1 ? 'disabled' : ''} aria-label="Descer ${esc(k)}">▼</button></li>`).join('');
+    $$('.ord-mv', el).forEach(b => { b.onclick = () => { const i = +b.dataset.i, j = i + Number(b.dataset.mv); [keys[i], keys[j]] = [keys[j], keys[i]]; hold.classList.add('dirty'); draw(); }; });
+  };
+  $('#ord-reset', el).onclick = () => { keys = [...CARD_LABELS]; hold.classList.add('dirty'); draw(); };
+  $('#ord-save', el).onclick = () => { hold.classList.remove('dirty'); db.setSetting(ORDER_KEY, keys); toast('Ordem da Tela de início salva.'); location.hash = '#/dashboard'; };
+  draw();
 }

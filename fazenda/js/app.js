@@ -51,13 +51,14 @@ const MENU = [
     ['#/funcionarios/descontos', 'Descontos', 'payroll.view'], ['#/funcionarios/pagamentos', 'Pagamentos', 'payroll.view']] },
   { href: '#/relatorios', label: 'Relatórios', icon: 'chart', perm: 'reports.view' },
   { href: '#/alertas', label: 'Alertas', icon: 'bell', perm: 'alerts.view', badge: true },
+  { href: '#/inicio-ordem', label: 'Ordem da tela de início', icon: 'list', perm: 'settings.edit' },
   { href: '#/config', label: 'Configurações', icon: 'settings', perm: ['settings.edit', 'users.manage', 'audit.view', 'backup.manage'] },
 ];
 const allowed = (perm) => !perm || [].concat(perm).some(auth.can);
 
 // ---------- Rotas ----------
 const ROUTES = [
-  ['dashboard', dashboard.render, 'dashboard.view'],
+  ['dashboard', dashboard.render, 'dashboard.view'], ['inicio-ordem', dashboard.order, 'settings.edit'],
   ['visao-geral', overview.render, 'dashboard.view'],
   ['rapido', quick.render],
   ['rebanho/animais', herd.animals, 'herd.view'], ['rebanho/nascimentos', herd.births, 'herd.view'], ['rebanho/mortalidade', herd.deaths, 'herd.view'],
