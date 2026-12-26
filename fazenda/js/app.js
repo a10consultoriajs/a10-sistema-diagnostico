@@ -36,7 +36,7 @@ const MENU = [
     ['#/rebanho/animais', 'Animais'], ['#/rebanho/nascimentos', 'Nascimentos'], ['#/rebanho/mortalidade', 'Mortalidade'],
     ['#/rebanho/reproducao', 'Reprodução'], ['#/rebanho/pesagens', 'Pesagens'], ['#/rebanho/saude', 'Saúde / Tratamentos']] },
   { label: 'Produção de leite', icon: 'milk', perm: 'milk.view', key: 'leite', items: [
-    ['#/leite/registrar', 'Registrar produção'], ['#/leite/coleta', 'Coleta × fazenda'], ['#/leite/historico', 'Histórico'], ['#/leite/painel', 'Painel e comparativos']] },
+    ['#/leite/registrar', 'Registrar produção'], ['#/leite/coleta', 'Coleta × fazenda'], ['#/leite/historico', 'Registro do leite'], ['#/leite/painel', 'Painel e comparativos']] },
   { label: 'Ração', icon: 'wheat', perm: 'feed.view', key: 'racao', items: [
     ['#/racao/ingredientes', 'Ingredientes'], ['#/racao/fabricacao', 'Fabricação'], ['#/racao/lotes', 'Lotes'],
     ['#/racao/distribuicao', 'Distribuição'], ['#/racao/estoque', 'Estoque de ração'], ['#/racao/consumo', 'Consumo']] },
