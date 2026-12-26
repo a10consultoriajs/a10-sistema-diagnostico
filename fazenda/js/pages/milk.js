@@ -29,9 +29,14 @@ export function register(el) {
       ${statCard({ label: 'Total do dia', value: `${fmtNum(day.total)} L`, sub: `ontem ${fmtNum(yest)} L${cows ? ` · ${fmtNum(day.total / cows)} L por vaca (${fmtNum(cows, 0)} em lactação)` : ''}`, icon: 'droplet', tone: 'green' })}
       ${chk ? statCard({ label: `Última coleta — ${fmtDate(chk.date)}`, value: `${fmtNum(chk.collected)} L`, sub: `fazenda ${fmtNum(chk.farm)} L · ${diffText(chk.diff)}`, icon: 'truck', tone: Math.abs(chk.diff) < 0.005 ? 'green' : 'gold', href: '#/leite/coleta' }) : ''}
     </div>
+    <div class="card" style="margin-bottom:16px"><div class="card-head"><h3>Lançamentos de hoje</h3><a href="#/leite/historico" class="small">Ver todos os dias</a></div><div id="today-t"></div></div>
     <div class="card"><div class="card-head"><h3>Últimos 7 dias</h3><span class="muted small">toque num dia para lançar ou corrigir</span></div><div id="week-t"></div></div>`;
   $('[data-go=day]', el) && ($('[data-go=day]', el).onclick = () => F.milkDayForm());
   $('[data-go=col]', el) && ($('[data-go=col]', el).onclick = () => F.collectionForm());
+  mountTable($('#today-t', el), {
+    id: 'milk-today-lines', rows: db.where('milk_production', m => m.date === t), columns: LINE_COLS, defaultSort: { key: 'date', dir: 'desc' },
+    empty: 'Nenhum leite lançado hoje.', onRowClick: can('milk.edit') ? (m) => F.milkForm(m.id) : null,
+  });
   const have = new Map(St.milkDays({ from: addDays(t, -6), to: t }).map(d => [d.date, d]));
   const cols = new Map(St.collectionCheck({ from: addDays(t, -6), to: t }).filter(c => c.collected != null).map(c => [c.date, c]));
   const rows = [...Array(7)].map((_, i) => { const d = addDays(t, -i); return { date: d, ...(have.get(d) || { manha: 0, tarde: 0, noite: 0, total: 0 }), col: cols.get(d) }; });
@@ -74,24 +79,30 @@ export function collection(el) {
 }
 
 const kindOf = (m) => St.isCollection(m) ? 'coleta' : m.animal_id ? 'vaca' : 'fazenda';
+// Hora em que o lançamento foi feito (no horário do aparelho)
+const hourOf = (m) => { if (!m.created_at) return '—'; const d = new Date(m.created_at); return isNaN(d) ? '—' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const lineSort = (m) => `${m.date} ${m.created_at || ''}`;
+// Colunas do registro em linha (como uma folha de papel): data, horário, medição, litros, responsável
+const LINE_COLS = [
+  { key: 'date', label: 'Data', value: lineSort, text: (m) => fmtDate(m.date), render: (m) => fmtDate(m.date) },
+  { key: 'hour', label: 'Horário', value: (m) => m.created_at || '', text: hourOf, render: hourOf },
+  { key: 'shift', label: 'Medição', text: (m) => m.animal_id ? `${shiftLabel(m.shift)} · ${S.animalLabel(db.get('animals', m.animal_id))}` : St.isCollection(m) ? 'Coleta' : `Fazenda · ${shiftLabel(m.shift)}`, render: (m) => badge(St.isCollection(m) ? 'Coleta' : shiftLabel(m.shift), m.shift === 'coleta' ? 'green' : m.shift === 'manha' ? 'gold' : m.shift === 'noite' ? 'neutral' : 'blue') + (m.animal_id ? ` <span class="small">${animalLink(m.animal_id)}</span>` : '') },
+  { key: 'liters', label: 'Litros', align: 'right', value: (m) => num(m.liters), text: (m) => fmtNum(m.liters), render: (m) => `<b>${fmtNum(m.liters)} L</b>` },
+  { key: 'responsible', label: 'Responsável', value: (m) => m.responsible || '', render: (m) => esc(m.responsible || '—') },
+  { key: 'notes', label: 'Observação', hideSm: true, render: (m) => esc(m.notes || '') },
+];
 export function history(el) {
   listPage(el, {
-    id: 'milk-hist', title: 'Histórico de produção', sub: 'Todos os lançamentos: medição da fazenda, coletas e lançamentos antigos por vaca. Toque em uma linha para corrigir (a alteração fica registrada na auditoria).',
+    id: 'milk-hist', title: 'Registro do leite', sub: 'Um lançamento por linha: data, horário em que foi lançado, medição, litros e responsável. Toque em uma linha para corrigir (a alteração fica registrada na auditoria).',
     actions: can('milk.edit') ? `<button class="btn btn-primary" data-act="new">${icon('plus', 18)} Registrar</button>` : '',
     bindActions: (root) => { const b = $('[data-act=new]', root); if (b) b.onclick = () => F.milkDayForm(); },
     defaultPeriod: '7d',
     filters: [{ type: 'period' }, { type: 'search', key: 'q', placeholder: 'Responsável, observação…', text: (m) => { const a = db.get('animals', m.animal_id); return `${a ? `${a.name} ${a.tag} ${S.animalCode(a)}` : ''} ${m.responsible || ''} ${m.notes || ''}`; } },
       { type: 'select', key: 'kind', label: 'Medição', options: [['fazenda', 'Fazenda'], ['coleta', 'Coleta'], ['vaca', 'Antigos, por vaca']], match: (m, v) => kindOf(m) === v },
       { type: 'select', key: 'shift', label: 'Ordenha', options: [['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']], match: (m, v) => m.shift === v }],
-    rows: (st) => db.where('milk_production', m => inRange(m.date, rangeOf(st))),
+    rows: (st) => db.where('milk_production', m => inRange(m.date, rangeOf(st))).sort((x, y) => lineSort(y).localeCompare(lineSort(x))),
     defaultSort: { key: 'date', dir: 'desc' },
-    columns: [
-      { key: 'date', label: 'Data', text: (m) => fmtDate(m.date), render: (m) => fmtDate(m.date) },
-      { key: 'shift', label: 'Medição', text: (m) => shiftLabel(m.shift), render: (m) => badge(shiftLabel(m.shift), m.shift === 'coleta' ? 'green' : m.shift === 'manha' ? 'gold' : m.shift === 'noite' ? 'neutral' : 'blue') },
-      { key: 'animal', label: 'Origem', value: (m) => m.animal_id ? S.animalName(db.get('animals', m.animal_id)) : '', text: (m) => m.animal_id ? S.animalLabel(db.get('animals', m.animal_id)) : St.isCollection(m) ? 'Coleta' : 'Total da fazenda', render: (m) => m.animal_id ? animalLink(m.animal_id) : St.isCollection(m) ? 'Coleta' : 'Total da fazenda' },
-      { key: 'liters', label: 'Litros', align: 'right', value: (m) => num(m.liters), render: (m) => `<b>${fmtNum(m.liters)}</b>` },
-      { key: 'responsible', label: 'Responsável', hideSm: true }, { key: 'notes', label: 'Observação', hideSm: true },
-    ],
+    columns: LINE_COLS,
     summary: (rows) => { const farm = rows.filter(r => !St.isCollection(r)), col = rows.filter(St.isCollection); const days = new Set(farm.map(r => r.date)).size; const tot = sum(farm, r => r.liters); return sumBox([['Fazenda mediu', `${fmtNum(tot)} L`], ['Dias', fmtNum(days, 0)], ['Média por dia', `${fmtNum(days ? tot / days : 0)} L`], ['Coleta informou', `${fmtNum(sum(col, r => r.liters))} L`]]); },
     onRowClick: can('milk.edit') ? (m) => F.milkForm(m.id) : (m) => { if (m.animal_id) location.hash = `#/animal/${m.animal_id}?tab=producao`; },
   });
