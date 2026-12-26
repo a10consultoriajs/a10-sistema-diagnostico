@@ -359,14 +359,19 @@ select.input { padding-right: 32px; }
   .home-btn small { font-size: 12.5px; }
 }
 
-.ord-wrap { max-width: 560px; }
-.ord-card { padding: 8px 14px 14px; }
-.ord-list { list-style: none; margin: 0; padding: 0; }
-.ord-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
-.ord-n { width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--green-100); color: var(--green-700); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
-.ord-name { flex: 1; font-size: 16px; font-weight: 600; }
-.ord-mv { width: 48px; height: 44px; padding: 0; font-size: 18px; }
-.ord-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.ord-grid { margin-bottom: 12px; }
+.ord-tile { position: relative; border-radius: 14px; outline: 2px dashed var(--gold-600); outline-offset: 2px; background: var(--bg); user-select: none; -webkit-user-select: none; }
+.ord-tile .ord-card { pointer-events: none; }
+.ord-tile .stat { padding-right: 54px; }
+.ord-grip { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; border-radius: 10px; background: var(--gold-100); color: var(--brown-700); font-size: 24px; line-height: 1; cursor: grab; touch-action: none; }
+@media (pointer: fine) { .ord-tile { cursor: grab; } }
+.ord-arrows { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 4px 0 2px; }
+.ord-ar { width: 40px; height: 34px; border: 1px solid var(--line); background: #fff; border-radius: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.ord-ar:disabled { opacity: .35; cursor: default; }
+.ord-n { min-width: 26px; text-align: center; font-weight: 700; color: var(--ink-3); font-size: 13px; }
+.ord-tile.dragging { box-shadow: 0 16px 40px rgba(0,0,0,.25); transform: scale(1.03); opacity: .95; cursor: grabbing; }
+.ord-ph { border: 2px dashed var(--green-500); border-radius: 14px; background: var(--green-50); }
+.ord-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 8px; }
 
 /* ---------- Lançamento do leite (calculadora) ---------- */
 .milk-launch { max-width: 520px; margin: 0 auto; }

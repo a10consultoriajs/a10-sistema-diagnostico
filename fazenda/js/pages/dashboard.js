@@ -10,6 +10,7 @@ import { pageState, periodSelect, bindPeriod, rangeOf } from './common.js';
 import * as F from '../forms.js';
 
 const ORDER_KEY = 'home_cards_order';
+const keyOf = (html) => (html.match(/class="stat-label">([^<]*)</) || [, html])[1];
 const pct = (a, b) => b ? ((a - b) / b) * 100 : null;
 const delta = (a, b, unit = '') => { const p = pct(a, b); return p == null ? '' : `<span class="${p >= 0 ? 'delta-up' : 'delta-down'}">${p >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(p), 0)}%</span> vs período anterior`; };
 
@@ -29,9 +30,9 @@ export function render(el) {
   draw(el, st);
 }
 
-function draw(el, st) {
+// Quadros de números da Tela de início (o mesmo visual é usado em Ordem da tela de início)
+function buildCards(st) {
   const r = rangeOf(st), prev = previousRange(r), t = today();
-  $('#d-range', el).textContent = `Período: ${periodLabel(r)}`;
   const h = St.herdCounts();
   const births = St.birthsIn(r).length, deaths = St.deathsIn(r).length;
   const milkToday = St.milkTotal({ from: t, to: t }), milkYest = St.milkTotal({ from: addDays(t, -1), to: addDays(t, -1) });
@@ -59,11 +60,17 @@ function draw(el, st) {
   if (can('employees.view') || can('payroll.view')) cards.push(statCard({ label: 'Funcionários ativos', value: fmtNum(emps, 0), sub: 'cadastrados e ativos', icon: 'users', tone: 'brown', href: '#/funcionarios/cadastro' }));
   if (can('machines.view')) cards.push(statCard({ label: 'Horas de máquinas', value: fmtHours(hours), sub: `${St.servicesIn(r).length} serviços no período`, icon: 'tractor', tone: 'brown', href: '#/maquinas/horas' }));
 
+  return { cards, milkP };
+}
+
+function draw(el, st) {
+  const r = rangeOf(st), prev = previousRange(r), t = today();
+  $('#d-range', el).textContent = `Período: ${periodLabel(r)}`;
+  const { cards, milkP } = buildCards(st);
   const alerts = can('alerts.view') ? openAlerts(computeAlerts()).filter(a => a.state === 'novo').slice(0, 5) : [];
   const long = diffDays(r.from, r.to) > 62;
   const body = $('#d-body', el);
   // Ordem dos quadros: escolhida no menu "Ordem da tela de início" e guardada nas configurações da fazenda (vale para todos)
-  const keyOf = (html) => (html.match(/class="stat-label">([^<]*)</) || [, html])[1];
   const saved = db.setting(ORDER_KEY, []) || [];
   const pos = (k) => { const i = saved.indexOf(k); return i < 0 ? 1e6 : i; };
   const items = cards.map((html, i) => ({ key: keyOf(html), html, i })).sort((a, b) => pos(a.key) - pos(b.key) || a.i - b.i);
@@ -104,25 +111,81 @@ function draw(el, st) {
   }
 }
 
-// ORDEM DA TELA DE INÍCIO — menu lateral, entre Alertas e Configurações. A ordem fica nas configurações da fazenda
-// (vai para o servidor) e vale para todos os usuários e aparelhos.
+// ORDEM DA TELA DE INÍCIO — menu lateral, entre Alertas e Configurações. Mostra os quadros iguais aos da Tela de início;
+// toque, segure e arraste cada quadro (pela alça ⠿ no celular, ou com o mouse em qualquer parte) até o lugar desejado.
+// A ordem fica nas configurações da fazenda (vai para o servidor) e vale para todos os usuários e aparelhos.
 export const CARD_LABELS = ['Leite hoje', 'Média por vaca', 'Total de animais', 'Animais ativos', 'Lactação', 'Prenhas', 'Nascimentos', 'Mortalidade', 'Ração produzida', 'Ração distribuída', 'Estoque', 'Funcionários ativos', 'Horas de máquinas'];
 export function order(el) {
   if (!can('settings.edit')) { el.innerHTML = '<div class="card empty-state">Somente quem pode mudar as configurações organiza a Tela de início.</div>'; return; }
+  const st = pageState('dash', { period: '30d' });
+  const { cards } = buildCards(st);
+  const byKey = new Map(cards.map(html => [keyOf(html), html]));
   const saved = db.setting(ORDER_KEY, []) || [];
   const pos = (k) => { const i = saved.indexOf(k); return i < 0 ? 1e6 : i; };
-  let keys = CARD_LABELS.map((k, i) => ({ k, i })).sort((a, b) => pos(a.k) - pos(b.k) || a.i - b.i).map(x => x.k);
-  el.innerHTML = `${pageHead('Ordem da tela de início', 'Use as setas para escolher a posição de cada quadro de números. Depois toque em Salvar. A ordem vale para todos os usuários e aparelhos.')}
-    <div class="ord-wrap" data-hold><div class="card ord-card"><ol class="ord-list" id="ord-list"></ol>
-      <div class="ord-foot"><button type="button" class="btn btn-ghost" id="ord-reset">Voltar à ordem padrão</button><button type="button" class="btn btn-primary btn-lg" id="ord-save">${icon('check', 18)} Salvar ordem</button></div></div></div>`;
-  const hold = $('[data-hold]', el);
+  const sorted = (list) => list.map((k, i) => ({ k, i })).sort((a, b) => pos(a.k) - pos(b.k) || a.i - b.i).map(x => x.k);
+  let keys = sorted([...byKey.keys()]);
+  el.innerHTML = `${pageHead('Ordem da tela de início', 'Toque e segure a alça ⠿ de um quadro e arraste até o lugar que quiser. No computador, dá para arrastar o quadro inteiro com o mouse. Depois toque em Salvar ordem.')}
+    <div data-hold><div class="stats ord-grid" id="ord-grid"></div>
+      <div class="ord-foot"><button type="button" class="btn btn-ghost" id="ord-reset">Voltar à ordem padrão</button><button type="button" class="btn btn-primary btn-lg" id="ord-save">${icon('check', 18)} Salvar ordem</button></div>
+      <p class="muted small">A ordem vale para todos os usuários e aparelhos.</p></div>`;
+  const hold = $('[data-hold]', el), grid = $('#ord-grid', el);
   const draw = () => {
-    $('#ord-list', el).innerHTML = keys.map((k, i) => `<li class="ord-row"><span class="ord-n">${i + 1}</span><span class="ord-name">${esc(k)}</span>
-      <button type="button" class="btn btn-ghost ord-mv" data-i="${i}" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${esc(k)}">▲</button>
-      <button type="button" class="btn btn-ghost ord-mv" data-i="${i}" data-mv="1" ${i === keys.length - 1 ? 'disabled' : ''} aria-label="Descer ${esc(k)}">▼</button></li>`).join('');
-    $$('.ord-mv', el).forEach(b => { b.onclick = () => { const i = +b.dataset.i, j = i + Number(b.dataset.mv); [keys[i], keys[j]] = [keys[j], keys[i]]; hold.classList.add('dirty'); draw(); }; });
+    grid.innerHTML = keys.map((k, i) => `<div class="ord-tile" data-key="${esc(k)}"><div class="ord-card">${byKey.get(k)}</div>
+      <button type="button" class="ord-grip" aria-label="Arrastar ${esc(k)}">⠿</button>
+      <div class="ord-arrows"><button type="button" class="ord-ar" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Mover ${esc(k)} para antes">◀</button><span class="ord-n">${i + 1}</span><button type="button" class="ord-ar" data-mv="1" ${i === keys.length - 1 ? 'disabled' : ''} aria-label="Mover ${esc(k)} para depois">▶</button></div></div>`).join('');
+    $$('.ord-ar', grid).forEach(b => { b.onclick = () => { const i = keys.indexOf(b.closest('.ord-tile').dataset.key), j = i + Number(b.dataset.mv); if (j < 0 || j >= keys.length) return; [keys[i], keys[j]] = [keys[j], keys[i]]; hold.classList.add('dirty'); draw(); }; });
   };
-  $('#ord-reset', el).onclick = () => { keys = [...CARD_LABELS]; hold.classList.add('dirty'); draw(); };
-  $('#ord-save', el).onclick = () => { hold.classList.remove('dirty'); db.setSetting(ORDER_KEY, keys); toast('Ordem da Tela de início salva.'); location.hash = '#/dashboard'; };
+  const fromDom = () => { keys = $$('.ord-tile', grid).map(t => t.dataset.key); };
+
+  // Arrastar (toque, caneta ou mouse) com Pointer Events
+  let drag = null;
+  const startDrag = (e, tile) => {
+    const r = tile.getBoundingClientRect();
+    const ph = document.createElement('div'); ph.className = 'ord-ph'; ph.style.height = `${r.height}px`;
+    tile.after(ph);
+    tile.classList.add('dragging');
+    Object.assign(tile.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, zIndex: 500 });
+    drag = { tile, ph, dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId, scroll: 0 };
+    tile.setPointerCapture?.(e.pointerId);
+    hold.classList.add('dirty');
+  };
+  const place = (x, y) => {
+    drag.tile.style.left = `${x - drag.dx}px`; drag.tile.style.top = `${y - drag.dy}px`;
+    const under = document.elementFromPoint(x, y)?.closest('.ord-tile, .ord-ph');
+    if (!under || under === drag.ph || under === drag.tile || !grid.contains(under)) return;
+    const r = under.getBoundingClientRect();
+    const before = (y < r.top + r.height / 2) || (y < r.bottom && x < r.left + r.width / 2);
+    under[before ? 'before' : 'after'](drag.ph);
+  };
+  const autoScroll = () => {
+    if (!drag) return;
+    if (drag.scroll) window.scrollBy(0, drag.scroll);
+    requestAnimationFrame(autoScroll);
+  };
+  const endDrag = () => {
+    if (!drag) return;
+    const { tile, ph } = drag;
+    tile.classList.remove('dragging'); tile.removeAttribute('style');
+    ph.replaceWith(tile);
+    drag = null; fromDom(); draw();
+  };
+  grid.addEventListener('pointerdown', (e) => {
+    const tile = e.target.closest('.ord-tile'); if (!tile || e.target.closest('.ord-ar')) return;
+    const onGrip = !!e.target.closest('.ord-grip');
+    if (!onGrip && e.pointerType !== 'mouse') return; // no celular, o resto do quadro continua rolando a página
+    if (e.button > 0) return;
+    e.preventDefault(); startDrag(e, tile); requestAnimationFrame(autoScroll);
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    drag.scroll = e.clientY < 70 ? -12 : e.clientY > window.innerHeight - 70 ? 12 : 0;
+    place(e.clientX, e.clientY);
+  }, { passive: false });
+  window.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.id) endDrag(); });
+  window.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) endDrag(); });
+
+  $('#ord-reset', el).onclick = () => { keys = [...byKey.keys()]; hold.classList.add('dirty'); draw(); };
+  $('#ord-save', el).onclick = () => { hold.classList.remove('dirty'); db.setSetting(ORDER_KEY, [...keys, ...saved.filter(k => !keys.includes(k))]); toast('Ordem da Tela de início salva.'); location.hash = '#/dashboard'; };
   draw();
 }
