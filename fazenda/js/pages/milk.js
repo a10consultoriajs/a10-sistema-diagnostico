@@ -215,6 +215,7 @@ export function byAnimal(el) {
 // PRODUÇÃO DA FAZENDA — um só lugar: escolhe o período em cima e embaixo aparece cada lançamento, como na prancheta.
 const PANEL_CHIPS = [['today', 'Hoje'], ['yesterday', 'Ontem'], ['7d', '7 dias'], ['30d', '30 dias'], ['month', 'Este mês'], ['lastmonth', 'Mês anterior'], ['3m', '3 meses'], ['semester', 'Semestre'], ['year', 'Ano']];
 const PANEL_KEYS = new Set(PANEL_CHIPS.map(([k]) => k));
+const PANEL_NAMES = { today: 'Hoje', yesterday: 'Ontem', '7d': 'Últimos 7 dias', '30d': 'Últimos 30 dias', month: 'Este mês', lastmonth: 'Mês anterior', '3m': 'Últimos 3 meses', semester: 'Semestre', year: 'Ano' };
 const monthRange = (mk) => { const t = today(); const [y, m] = mk.split('-').map(Number); const end = toISODate(new Date(y, m, 0)); return { from: `${mk}-01`, to: end > t ? t : end }; };
 export function panel(el, { query = {} } = {}) {
   const st = pageState('milk-panel2', { p: 'today', month: '' });
@@ -222,21 +223,21 @@ export function panel(el, { query = {} } = {}) {
   if (query.mes && /^\d{4}-\d{2}$/.test(query.mes)) { st.month = query.mes; }
   const t = today();
   const months = [...Array(12)].map((_, i) => addMonthKey(monthKey(t), -i));
-  el.innerHTML = `${pageHead('Produção da fazenda', 'Escolha o período. Embaixo aparece cada lançamento do leite, como na prancheta.')}
+  el.innerHTML = `${pageHead('Produção da fazenda', 'Toque em Período e escolha. Embaixo aparece cada lançamento do leite, como na prancheta.')}
     <div class="card" style="margin-bottom:16px">
-      <div class="lbl" style="margin-bottom:8px">Período</div>
-      <div class="pn-chips" id="pn-chips">${PANEL_CHIPS.map(([k, l]) => `<button type="button" class="choice-btn pn-chip" data-p="${k}">${l}</button>`).join('')}</div>
-      <label class="pn-month"><span class="lbl">Ou escolha um mês</span>
-        <select class="input" id="pn-month"><option value="">—</option>${months.map(mk => `<option value="${mk}">${fmtMonth(mk)}</option>`).join('')}</select></label>
+      <label class="pn-pick"><span class="lbl">Período</span>
+        <select class="input pn-select" id="pn-period">
+          ${PANEL_CHIPS.map(([k, l]) => `<option value="${k}">${PANEL_NAMES[k]}</option>`).join('')}
+          <optgroup label="Escolher um mês">${months.map(mk => `<option value="m:${mk}">${fmtMonth(mk)}</option>`).join('')}</optgroup>
+        </select></label>
     </div>
     <div class="card" style="margin-bottom:16px"><div class="card-head"><h3 id="pn-title"></h3></div><div id="pn-sum"></div></div>
     <div class="card" style="margin-bottom:16px"><div class="card-head"><h3>${icon('list', 18)} Lançamentos do leite</h3><a href="#/leite/coleta" class="small">Ver a coleta</a></div><div id="pn-lines"></div></div>
     <div class="card"><div class="card-head"><h3>${icon('milk', 18)} Produção mensal — últimos 12 meses</h3></div><div class="chart-box"><canvas id="c-12"></canvas></div></div>`;
   const rangeNow = () => st.month ? monthRange(st.month) : periodRange(st.p);
-  const titleNow = (r) => st.month ? fmtMonth(st.month) : `${PANEL_CHIPS.find(([k]) => k === st.p)[1]} · ${periodLabel(r)}`;
+  const titleNow = (r) => st.month ? fmtMonth(st.month) : `${PANEL_NAMES[st.p]} · ${periodLabel(r)}`;
   const draw = () => {
-    $$('.pn-chip', el).forEach(b => b.classList.toggle('on', !st.month && b.dataset.p === st.p));
-    $('#pn-month', el).value = st.month || '';
+    $('#pn-period', el).value = st.month ? `m:${st.month}` : st.p;
     const r = rangeNow(), prev = previousRange(r);
     const farm = db.where('milk_production', m => !St.isCollection(m) && inRange(m.date, r));
     const tot = St.milkTotal(r), totPrev = St.milkTotal(prev);
@@ -257,8 +258,7 @@ export function panel(el, { query = {} } = {}) {
       empty: 'Nenhum leite lançado nesse período.', onRowClick: can('milk.edit') ? (m) => F.milkForm(m.id) : null,
     });
   };
-  $$('.pn-chip', el).forEach(b => { b.onclick = () => { st.p = b.dataset.p; st.month = ''; draw(); }; });
-  $('#pn-month', el).onchange = (e) => { st.month = e.target.value; if (!st.month && !st.p) st.p = 'today'; draw(); };
+  $('#pn-period', el).onchange = (e) => { const v = e.target.value; if (v.startsWith('m:')) st.month = v.slice(2); else { st.p = v; st.month = ''; } draw(); };
   draw();
   const m12 = St.milkByMonth({ from: addDays(`${monthKey(t)}-01`, -334), to: t });
   chart($('#c-12', el), { type: 'bar', data: { labels: m12.map(x => fmtMonthShort(x.month)), datasets: [{ label: 'Litros', data: m12.map(x => x.liters), backgroundColor: COLORS.blue, borderRadius: 4 }] } });

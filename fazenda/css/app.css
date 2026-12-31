@@ -484,8 +484,7 @@ select.input { padding-right: 32px; }
   .input:not(.input-big), .search input, input:not([class]), select:not([class]), textarea:not([class]) { font-size: 16px; }
 }
 
-/* Produção da fazenda: escolha do período em botões grandes */
-.pn-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
-.pn-chip { min-height: 52px; font-size: 16px; }
-.pn-month { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-width: 320px; }
-@media (max-width: 640px) { .pn-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pn-chip { min-height: 50px; font-size: 15px; padding: 0 6px; } .pn-month { max-width: none; } }
+/* Produção da fazenda: escolha do período numa lista grande */
+.pn-pick { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.pn-select { height: 54px; font-size: 18px; font-weight: 700; }
+@media (max-width: 640px) { .pn-pick { max-width: none; } }
