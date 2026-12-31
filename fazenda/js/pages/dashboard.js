@@ -44,8 +44,8 @@ function buildCards(st) {
   const low = lowStock().length;
   const cards = [];
   if (can('milk.view')) cards.push(
-    statCard({ label: 'Leite hoje', value: `${fmtNum(milkToday)} L`, sub: `ontem ${fmtNum(milkYest)} L`, icon: 'droplet', tone: 'blue', href: '#/leite/painel' }),
-    statCard({ label: 'Média por vaca', value: `${fmtNum(avg)} L/dia`, sub: `${fmtNum(milkP)} L no período · ${delta(milkP, milkPrev)}`, icon: 'milk', tone: 'blue', href: '#/leite/painel' }));
+    statCard({ label: 'Leite hoje', value: `${fmtNum(milkToday)} L`, sub: `ontem ${fmtNum(milkYest)} L`, icon: 'droplet', tone: 'blue', href: '#/leite/painel?p=today' }),
+    statCard({ label: 'Média por vaca', value: `${fmtNum(avg)} L/dia`, sub: `${fmtNum(milkP)} L no período · ${delta(milkP, milkPrev)}`, icon: 'milk', tone: 'blue', href: `#/leite/painel?p=${['all', 'lastyear', 'custom'].includes(st.period) ? '30d' : st.period}` }));
   if (can('herd.view')) cards.push(
     statCard({ label: 'Total de animais', value: fmtNum(h.total, 0), sub: `${fmtNum(h.females, 0)} fêmeas · ${fmtNum(h.males, 0)} machos ativos`, icon: 'cow', href: '#/rebanho/animais' }),
     statCard({ label: 'Animais ativos', value: fmtNum(h.active, 0), sub: `${fmtNum(h.total - h.active, 0)} fora do rebanho${h.discarded ? ` (${fmtNum(h.discarded, 0)} descarte)` : ''}`, icon: 'check', href: '#/rebanho/animais' }),
