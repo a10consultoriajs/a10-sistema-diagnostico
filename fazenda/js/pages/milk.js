@@ -6,7 +6,7 @@ import * as St from '../stats.js';
 import { can } from '../auth.js';
 import { icon, $, $$, badge, mountTable, chart, COLORS, pageHead, statCard, mountCombo, sourceOptions, toast } from '../ui.js';
 import { currentUser } from '../auth.js';
-import { esc, nowTime, fmtDate, fmtNum, today, addDays, inRange, sum, groupBy, num, periodRange, previousRange, periodLabel, PERIODS, fmtMonthShort, diffDays, monthKey, toISODate } from '../util.js';
+import { esc, nowTime, fmtDate, fmtNum, today, addDays, inRange, sum, groupBy, num, periodRange, previousRange, periodLabel, PERIODS, fmtMonthShort, fmtMonth, diffDays, monthKey, addMonthKey, toISODate } from '../util.js';
 import { shiftLabel } from '../config.js';
 import { animalLink } from './herd.js';
 import { listPage, pageState, periodSelect, bindPeriod, rangeOf, sumBox } from './common.js';
@@ -212,41 +212,53 @@ export function byAnimal(el) {
   obs(); new MutationObserver(obs).observe($('.table-host', el), { childList: true });
 }
 
-export function panel(el) {
-  const st = pageState('milk-panel', { period: '30d', cmp: 'prev' });
-  const t = today(), d = new Date();
-  const P = (from, to) => St.milkTotal({ from, to });
-  const monthStart = `${monthKey(t)}-01`;
-  const lastM = { from: toISODate(new Date(d.getFullYear(), d.getMonth() - 1, 1)), to: toISODate(new Date(d.getFullYear(), d.getMonth(), 0)) };
-  const sem = periodRange('semester'), year = periodRange('year');
-  el.innerHTML = `${pageHead('Produção da fazenda', 'Painel geral e comparação de períodos.')}
-    <div class="stats">
-      ${statCard({ label: 'Hoje', value: `${fmtNum(P(t, t))} L`, icon: 'droplet', tone: 'blue' })}
-      ${statCard({ label: 'Ontem', value: `${fmtNum(P(addDays(t, -1), addDays(t, -1)))} L`, icon: 'droplet', tone: 'blue' })}
-      ${statCard({ label: 'Últimos 7 dias', value: `${fmtNum(P(addDays(t, -6), t))} L`, sub: `média ${fmtNum(P(addDays(t, -6), t) / 7)} L/dia`, icon: 'milk', tone: 'blue' })}
-      ${statCard({ label: 'Mês atual', value: `${fmtNum(P(monthStart, t))} L`, sub: `${d.getDate()} dias`, icon: 'calendar', tone: 'green' })}
-      ${statCard({ label: 'Mês anterior', value: `${fmtNum(P(lastM.from, lastM.to))} L`, icon: 'calendar', tone: 'green' })}
-      ${statCard({ label: 'Semestre', value: `${fmtNum(P(sem.from, sem.to), 0)} L`, icon: 'chart', tone: 'gold' })}
-      ${statCard({ label: 'Ano', value: `${fmtNum(P(year.from, year.to), 0)} L`, icon: 'chart', tone: 'gold' })}
+// PRODUÇÃO DA FAZENDA — um só lugar: escolhe o período em cima e embaixo aparece cada lançamento, como na prancheta.
+const PANEL_CHIPS = [['today', 'Hoje'], ['yesterday', 'Ontem'], ['7d', '7 dias'], ['30d', '30 dias'], ['month', 'Este mês'], ['lastmonth', 'Mês anterior'], ['3m', '3 meses'], ['semester', 'Semestre'], ['year', 'Ano']];
+const PANEL_KEYS = new Set(PANEL_CHIPS.map(([k]) => k));
+const PANEL_NAMES = { today: 'Hoje', yesterday: 'Ontem', '7d': 'Últimos 7 dias', '30d': 'Últimos 30 dias', month: 'Este mês', lastmonth: 'Mês anterior', '3m': 'Últimos 3 meses', semester: 'Semestre', year: 'Ano' };
+const monthRange = (mk) => { const t = today(); const [y, m] = mk.split('-').map(Number); const end = toISODate(new Date(y, m, 0)); return { from: `${mk}-01`, to: end > t ? t : end }; };
+export function panel(el, { query = {} } = {}) {
+  const st = pageState('milk-panel2', { p: 'today', month: '' });
+  if (query.p && PANEL_KEYS.has(query.p)) { st.p = query.p; st.month = ''; }
+  if (query.mes && /^\d{4}-\d{2}$/.test(query.mes)) { st.month = query.mes; }
+  const t = today();
+  const months = [...Array(12)].map((_, i) => addMonthKey(monthKey(t), -i));
+  el.innerHTML = `${pageHead('Produção da fazenda', 'Toque em Período e escolha. Embaixo aparece cada lançamento do leite, como na prancheta.')}
+    <div class="card" style="margin-bottom:16px">
+      <label class="pn-pick"><span class="lbl">Período</span>
+        <select class="input pn-select" id="pn-period">
+          ${PANEL_CHIPS.map(([k, l]) => `<option value="${k}">${PANEL_NAMES[k]}</option>`).join('')}
+          <optgroup label="Escolher um mês">${months.map(mk => `<option value="m:${mk}">${fmtMonth(mk)}</option>`).join('')}</optgroup>
+        </select></label>
     </div>
-    <div class="card" style="margin-bottom:16px"><div class="card-head"><h3>${icon('chart', 18)} Comparar períodos</h3><div class="period">${periodSelect(st)} <span class="muted">comparar com</span> <select class="input" id="cmp"><option value="prev" ${st.cmp === 'prev' ? 'selected' : ''}>Período anterior</option><option value="year" ${st.cmp === 'year' ? 'selected' : ''}>Mesmo período do ano passado</option></select></div></div>
-      <div id="cmp-sum"></div><div class="chart-box"><canvas id="c-cmp"></canvas></div></div>
+    <div class="card" style="margin-bottom:16px"><div class="card-head"><h3 id="pn-title"></h3></div><div id="pn-sum"></div></div>
+    <div class="card" style="margin-bottom:16px"><div class="card-head"><h3>${icon('list', 18)} Lançamentos do leite</h3><a href="#/leite/coleta" class="small">Ver a coleta</a></div><div id="pn-lines"></div></div>
     <div class="card"><div class="card-head"><h3>${icon('milk', 18)} Produção mensal — últimos 12 meses</h3></div><div class="chart-box"><canvas id="c-12"></canvas></div></div>`;
+  const rangeNow = () => st.month ? monthRange(st.month) : periodRange(st.p);
+  const titleNow = (r) => st.month ? fmtMonth(st.month) : `${PANEL_NAMES[st.p]} · ${periodLabel(r)}`;
   const draw = () => {
-    const r = rangeOf(st);
-    const len = diffDays(r.from, r.to);
-    const c = st.cmp === 'year' ? { from: addDays(r.from, -364), to: addDays(r.to, -364) } : previousRange(r);
-    const a = St.milkByDay(r), b = St.milkByDay(c);
-    const ta = sum(a, x => x.liters), tb = sum(b, x => x.liters);
-    const pct = tb ? (ta - tb) / tb * 100 : null;
-    $('#cmp-sum', el).innerHTML = sumBox([[`Atual (${periodLabel(r)})`, `${fmtNum(ta)} L`], [`Comparação (${periodLabel(c)})`, `${fmtNum(tb)} L`], ['Diferença', `${ta - tb >= 0 ? '+' : ''}${fmtNum(ta - tb)} L ${pct == null ? '' : `<span class="${pct >= 0 ? 'delta-up' : 'delta-down'}">(${pct >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(pct), 1)}%)</span>`}`], ['Média/dia atual', `${fmtNum(ta / (len + 1))} L`], ['Média por vaca/dia', `${fmtNum(St.milkAvgPerAnimal(r))} L`]]);
-    chart($('#c-cmp', el), { type: 'line', data: { labels: a.map((x, i) => `Dia ${i + 1}`), datasets: [
-      { label: 'Período atual', data: a.map(x => x.liters), borderColor: COLORS.blue, backgroundColor: 'rgba(62,111,166,.1)', fill: true, tension: .25, pointRadius: 1.5 },
-      { label: 'Comparação', data: b.map(x => x.liters), borderColor: COLORS.gray, borderDash: [5, 4], tension: .25, pointRadius: 0 }] },
-      options: { plugins: { tooltip: { callbacks: { title: (it) => `${fmtDate(a[it[0].dataIndex]?.date)} × ${fmtDate(b[it[0].dataIndex]?.date)}` } } } } });
+    $('#pn-period', el).value = st.month ? `m:${st.month}` : st.p;
+    const r = rangeNow(), prev = previousRange(r);
+    const farm = db.where('milk_production', m => !St.isCollection(m) && inRange(m.date, r));
+    const tot = St.milkTotal(r), totPrev = St.milkTotal(prev);
+    const days = new Set(farm.map(m => m.date)).size;
+    const col = sum(db.where('milk_production', m => St.isCollection(m) && inRange(m.date, r)), m => m.liters);
+    const pct = totPrev ? (tot - totPrev) / totPrev * 100 : null;
+    $('#pn-title', el).textContent = titleNow(r);
+    $('#pn-sum', el).innerHTML = sumBox([
+      ['Leite tirado', `${fmtNum(tot)} L`],
+      ['Dias lançados', fmtNum(days, 0)],
+      ['Média por dia', `${fmtNum(days ? tot / days : 0)} L`],
+      ['Média por vaca/dia', `${fmtNum(St.milkAvgPerAnimal(r))} L`],
+      ['Coleta informou', `${fmtNum(col)} L`],
+      ['Período anterior', `${fmtNum(totPrev)} L ${pct == null ? '' : `<span class="${pct >= 0 ? 'delta-up' : 'delta-down'}">(${pct >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(pct), 1)}%)</span>`}`],
+    ]);
+    mountTable($('#pn-lines', el), {
+      id: 'milk-panel-lines', rows: farm.sort((x, y) => lineSort(y).localeCompare(lineSort(x))), columns: LINE_COLS, defaultSort: { key: 'date', dir: 'desc' },
+      empty: 'Nenhum leite lançado nesse período.', onRowClick: can('milk.edit') ? (m) => F.milkForm(m.id) : null,
+    });
   };
-  bindPeriod(el, st, draw);
-  $('#cmp', el).onchange = (e) => { st.cmp = e.target.value; draw(); };
+  $('#pn-period', el).onchange = (e) => { const v = e.target.value; if (v.startsWith('m:')) st.month = v.slice(2); else { st.p = v; st.month = ''; } draw(); };
   draw();
   const m12 = St.milkByMonth({ from: addDays(`${monthKey(t)}-01`, -334), to: t });
   chart($('#c-12', el), { type: 'bar', data: { labels: m12.map(x => fmtMonthShort(x.month)), datasets: [{ label: 'Litros', data: m12.map(x => x.liters), backgroundColor: COLORS.blue, borderRadius: 4 }] } });

@@ -483,3 +483,8 @@ select.input { padding-right: 32px; }
 @media (pointer: coarse) {
   .input:not(.input-big), .search input, input:not([class]), select:not([class]), textarea:not([class]) { font-size: 16px; }
 }
+
+/* Produção da fazenda: escolha do período numa lista grande */
+.pn-pick { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.pn-select { height: 54px; font-size: 18px; font-weight: 700; }
+@media (max-width: 640px) { .pn-pick { max-width: none; } }
